@@ -1407,17 +1407,17 @@ const [aiError, setAiError] = useState<string | null>(null);
 
         {historyOpen && (
           <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-5">
-            <div className="max-h-[94vh] w-full max-w-6xl overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 p-4 shadow-2xl sm:p-5">
-              <div className="flex flex-col gap-3 border-b border-slate-800 pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div role="dialog" aria-modal="true" aria-label="Historial y estadísticas" className="ops-dialog ops-history ops-compact w-full max-w-6xl rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+              <div className="ops-dialog-heading flex flex-wrap items-center justify-between gap-2 border-b border-slate-800">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-[0.2em] text-violet-400">Centro de análisis</p>
-                  <h2 className="mt-1 text-2xl font-black">📋 Historial · 📊 Estadísticas · 🔥 Zonas calientes</h2>
+                  <h2 className="text-xl font-black">Historial y estadísticas</h2>
                   <p className="mt-1 text-sm text-slate-400">Analiza los reportes visibles para tu usuario y jurisdicción.</p>
                 </div>
                 <button onClick={() => setHistoryOpen(false)} className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-sm font-bold hover:bg-slate-800">✕ Cerrar</button>
               </div>
 
-              <div className="mt-4 grid gap-2 md:grid-cols-3 lg:grid-cols-6">
+              <div className="ops-history-filters grid gap-2 md:grid-cols-3 lg:grid-cols-6">
                 <input value={historySearch} onChange={(e) => setHistorySearch(e.target.value)} placeholder="N° reporte, texto o localidad" className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm outline-none focus:border-violet-500 lg:col-span-2" />
                 <select value={historyStatus} onChange={(e) => setHistoryStatus(e.target.value)} className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm">
                   <option value="todos">Todos los estados</option><option value="pendiente">Pendiente</option><option value="en_analisis">En análisis</option><option value="verificada">Verificada</option><option value="resuelta">Resuelta</option><option value="descartada">Descartada</option>
@@ -1431,19 +1431,20 @@ const [aiError, setAiError] = useState<string | null>(null);
                 <button onClick={() => { setHistorySearch(""); setHistoryStatus("todos"); setHistoryCategory("todas"); setHistoryPriority("todas"); setHistoryFrom(""); setHistoryTo(""); }} className="rounded-xl border border-slate-700 px-3 py-2 text-sm font-bold hover:bg-slate-800">Limpiar filtros</button>
               </div>
 
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <div className="ops-history-dates grid gap-2 sm:grid-cols-2">
                 <label className="text-xs text-slate-400">Desde<input type="date" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" /></label>
                 <label className="text-xs text-slate-400">Hasta<input type="date" value={historyTo} onChange={(e) => setHistoryTo(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" /></label>
               </div>
 
-              <div className="mt-4 flex flex-wrap gap-2">
+              <div className="ops-toolbar shrink-0">
                 <button onClick={() => setHistoryTab("historial")} className={`rounded-xl px-4 py-2 text-sm font-black ${historyTab === "historial" ? "bg-violet-600" : "border border-slate-700 bg-slate-950"}`}>📋 Historial ({historyReports.length})</button>
                 <button onClick={() => setHistoryTab("estadisticas")} className={`rounded-xl px-4 py-2 text-sm font-black ${historyTab === "estadisticas" ? "bg-violet-600" : "border border-slate-700 bg-slate-950"}`}>📊 Estadísticas</button>
                 <button onClick={() => setHistoryTab("zonas")} className={`rounded-xl px-4 py-2 text-sm font-black ${historyTab === "zonas" ? "bg-red-600" : "border border-slate-700 bg-slate-950"}`}>🔥 Zonas calientes</button>
               </div>
 
+              <div className="ops-dialog-scroll">
               {historyTab === "historial" && (
-                <div className="mt-4 max-h-[52vh] space-y-2 overflow-y-auto pr-1">
+                <div className="space-y-2">
                   {historyReports.length === 0 && <div className="rounded-2xl border border-slate-800 bg-slate-950 p-8 text-center text-slate-400">No hay reportes que coincidan con los filtros.</div>}
                   {historyReports.map((report) => (
                     <button key={report.id} onClick={() => { setHistoryOpen(false); openReport(report); }} className="w-full rounded-2xl border border-slate-800 bg-slate-950 p-3 text-left hover:border-violet-500/60 hover:bg-slate-900">
@@ -1467,29 +1468,30 @@ const [aiError, setAiError] = useState<string | null>(null);
               {historyTab === "zonas" && (
                 <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
                   <div className="overflow-hidden rounded-2xl border border-slate-800">
-                    <MapaAlertas reports={historyReports} mode="admin" heightClassName="h-[430px]" monitorZones={currentUser?.zones ?? []} kioskMode hotZoneMode privacyMode={isInstitutional} />
+                    <MapaAlertas reports={historyReports} mode="admin" heightClassName="h-[290px] md:h-[340px]" monitorZones={currentUser?.zones ?? []} kioskMode hotZoneMode privacyMode={isInstitutional} />
                   </div>
                   <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
                     <h3 className="font-black">🔥 Sectores con mayor concentración</h3>
                     <p className="mt-1 text-xs leading-5 text-slate-500">Agrupación aproximada por sectores de ~1 km. Es una ayuda operativa, no una conclusión policial.</p>
-                    <div className="mt-3 max-h-[360px] space-y-2 overflow-y-auto">
+                    <div className="mt-3 space-y-2">
                       {hotZoneSummary.length === 0 && <div className="rounded-xl bg-slate-900 p-4 text-sm text-slate-400">Aún no hay suficiente concentración para marcar zonas calientes con estos filtros.</div>}
                       {hotZoneSummary.map((zone, index) => <div key={zone.key} className="rounded-xl border border-slate-800 bg-slate-900 p-3"><div className="flex items-center justify-between"><b>#{index + 1} · {zone.locality}</b><span className="rounded-full bg-red-500/15 px-2 py-1 text-xs font-black text-red-300">{zone.count} reportes</span></div><p className="mt-1 text-xs text-slate-400">Predomina: {displayCategory(zone.mainCategory)}</p></div>)}
                     </div>
                   </div>
                 </div>
               )}
+              </div>
             </div>
           </div>
         )}
 
         {selectedReport && (
           <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-5">
-            <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
-              <div className="mb-5 flex items-start justify-between gap-4">
+            <div role="dialog" aria-modal="true" aria-label="Detalle del reporte" className="ops-dialog ops-report ops-compact w-full max-w-6xl rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
+              <div className="ops-dialog-heading flex items-start justify-between gap-2 border-b border-slate-800">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Reporte #{selectedReport.id}</p>
-                  <h2 className="mt-1 text-2xl font-black">{categoryEmoji(selectedReport.category)} {displayCategory(selectedReport.category)}</h2>
+                  <h2 className="text-xl font-black">{categoryEmoji(selectedReport.category)} {displayCategory(selectedReport.category)}</h2>
                   <p className="mt-1 text-sm text-slate-400">{formatDate(selectedReport.createdAt)}</p>
                 </div>
                 <span className={`rounded-full border px-3 py-1 text-xs font-bold ${statusClass(selectedReport.status)}`}>
@@ -1497,67 +1499,40 @@ const [aiError, setAiError] = useState<string | null>(null);
                 </span>
               </div>
 
-              <div className="space-y-5">
+              <div className={`ops-report-body ${isInstitutional ? "ops-report-readonly" : ""}`}>
+                <div className="ops-report-column">
                 {isInstitutional && <div className="rounded-2xl border border-sky-700/50 bg-sky-950/30 p-4 text-sm leading-6 text-sky-100">🏛️ Vista institucional: los puntos del mapa son aproximados y los datos sensibles permanecen protegidos.</div>}
                 <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Descripción</p>
                   <p className="mt-2 leading-6 text-slate-200">{selectedReport.description || "Detalle reservado para personal operativo autorizado."}</p>
                 </div>
 
-                {!isInstitutional && <div className="rounded-2xl border border-blue-500/30 bg-blue-950/20 p-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-blue-300">👤 Responsable operativo</p>
-                      <p className="mt-1 font-bold text-white">
-                        {selectedReport.assignedTo ? `Atendida por ${selectedReport.assignedTo.name}` : "Alerta todavía sin asignar"}
-                      </p>
-                      {selectedReport.assignedAt && <p className="mt-1 text-xs text-slate-400">Asignada {relativeTime(selectedReport.assignedAt)}</p>}
-                    </div>
-                    {selectedReport.assignedTo ? (
-                      <button onClick={() => void reportOperation(selectedReport.id, "release")} disabled={operationLoading} className="rounded-xl border border-slate-600 bg-slate-900 px-4 py-3 text-sm font-bold disabled:opacity-50">Liberar alerta</button>
+                {selectedReport.latitude !== null && selectedReport.longitude !== null && (
+                  <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/15 p-4">
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">📍 {isInstitutional ? "Zona general" : "Dirección del reporte"}</p>
+                    {addressLoading ? (
+                      <p className="mt-2 text-sm text-slate-400">Buscando calle y altura…</p>
+                    ) : selectedAddress ? (
+                      <>
+                        <p className="mt-2 text-lg font-bold text-white">{selectedAddress.address}</p>
+                        {selectedAddress.area && <p className="mt-1 text-sm text-slate-300">{selectedAddress.area}</p>}
+                      </>
                     ) : (
-                      <button onClick={() => void reportOperation(selectedReport.id, currentUser?.id ? "claim" : "acknowledge")} disabled={operationLoading} className="rounded-xl bg-blue-600 px-4 py-3 text-sm font-black hover:bg-blue-500 disabled:opacity-50">{operationLoading ? "Guardando…" : currentUser?.id ? "✋ Tomar alerta" : "✓ Marcar como revisada"}</button>
+                      <>
+                        <p className="mt-2 font-semibold text-slate-200">{[selectedReport.locality, selectedReport.district, selectedReport.province].filter(Boolean).join(" · ") || "Dirección no disponible"}</p>
+                        <p className="mt-1 text-xs text-slate-500">{isInstitutional ? "La dirección y las coordenadas exactas están protegidas." : "La ubicación exacta sigue disponible en el mapa operativo."}</p>
+                      </>
                     )}
-                  </div>
-                </div>}
-
-                {!isInstitutional && (
-                  <div className="rounded-2xl border border-emerald-500/25 bg-emerald-950/15 p-4">
-                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">📡 Derivación operativa automática</p>
-                    <p className="mt-1 text-xs leading-5 text-slate-400">Los accesos operativos activos de esta jurisdicción reciben el incidente según su tipo de servicio.</p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {routedServices(selectedReport.category).map((service) => (
-                        <span key={service} className="rounded-full border border-emerald-500/30 bg-slate-950 px-3 py-1.5 text-xs font-bold text-emerald-200">✓ {service}</span>
-                      ))}
-                    </div>
                   </div>
                 )}
-
-                {!isInstitutional && <div className="rounded-2xl border border-violet-500/25 bg-violet-950/15 p-4">
-                  <p className="text-xs font-bold uppercase tracking-wider text-violet-300">🕒 Línea de tiempo del incidente</p>
-                  <div className="mt-4 space-y-3 border-l-2 border-violet-500/30 pl-4">
-                    {timeline.length === 0 && <p className="text-sm text-slate-500">Cargando actividad…</p>}
-                    {timeline.map((event) => (
-                      <div key={event.id} className="relative rounded-xl bg-slate-950 p-3">
-                        <span className="absolute -left-[23px] top-4 h-3 w-3 rounded-full border-2 border-violet-300 bg-slate-950" />
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <b className="text-sm text-slate-200">{event.action === "REPORT_CREATED" ? "Alerta recibida" : event.action === "REPORT_CLAIMED" ? "Operador asignado" : event.action === "REPORT_STATUS_CHANGED" ? "Estado actualizado" : event.action === "REPORT_RELEASED" ? "Alerta liberada" : "Actividad registrada"}</b>
-                          <span className="text-[11px] text-slate-500">{formatDate(event.createdAt)}</span>
-                        </div>
-                        <p className="mt-1 text-xs text-slate-400">{event.details || event.actorName} · {event.actorName}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>}
-
                 {(selectedReport.imageUrl || selectedReport.videoUrl || selectedReport.audioUrl) && (
-                  <div className="space-y-4">
+                  <div className="ops-evidence space-y-2">
                     <h3 className="font-bold">Evidencia recibida</h3>
                     {selectedReport.imageUrl && (
-                      <img src={selectedReport.imageUrl} alt="Foto de la alerta" className="max-h-[460px] w-full rounded-2xl border border-slate-700 bg-black object-contain" />
+                      <img src={selectedReport.imageUrl} alt="Foto de la alerta" className="max-h-[320px] w-full rounded-2xl border border-slate-700 bg-black object-contain" />
                     )}
                     {selectedReport.videoUrl && (
-                      <video src={selectedReport.videoUrl} controls className="max-h-[460px] w-full rounded-2xl border border-slate-700 bg-black" />
+                      <video src={selectedReport.videoUrl} controls className="max-h-[320px] w-full rounded-2xl border border-slate-700 bg-black" />
                     )}
                     {selectedReport.audioUrl && (
                       <audio src={selectedReport.audioUrl} controls className="w-full" />
@@ -1607,24 +1582,54 @@ const [aiError, setAiError] = useState<string | null>(null);
                   </div>
                 )}
 
-                {selectedReport.latitude !== null && selectedReport.longitude !== null && (
-                  <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/15 p-4">
-                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">📍 {isInstitutional ? "Zona general" : "Dirección del reporte"}</p>
-                    {addressLoading ? (
-                      <p className="mt-2 text-sm text-slate-400">Buscando calle y altura…</p>
-                    ) : selectedAddress ? (
-                      <>
-                        <p className="mt-2 text-lg font-bold text-white">{selectedAddress.address}</p>
-                        {selectedAddress.area && <p className="mt-1 text-sm text-slate-300">{selectedAddress.area}</p>}
-                      </>
+                </div>
+                <div className="ops-report-column">
+                {!isInstitutional && <div className="rounded-2xl border border-blue-500/30 bg-blue-950/20 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wider text-blue-300">👤 Responsable operativo</p>
+                      <p className="mt-1 font-bold text-white">
+                        {selectedReport.assignedTo ? `Atendida por ${selectedReport.assignedTo.name}` : "Alerta todavía sin asignar"}
+                      </p>
+                      {selectedReport.assignedAt && <p className="mt-1 text-xs text-slate-400">Asignada {relativeTime(selectedReport.assignedAt)}</p>}
+                    </div>
+                    {selectedReport.assignedTo ? (
+                      <button onClick={() => void reportOperation(selectedReport.id, "release")} disabled={operationLoading} className="rounded-xl border border-slate-600 bg-slate-900 px-4 py-3 text-sm font-bold disabled:opacity-50">Liberar alerta</button>
                     ) : (
-                      <>
-                        <p className="mt-2 font-semibold text-slate-200">{[selectedReport.locality, selectedReport.district, selectedReport.province].filter(Boolean).join(" · ") || "Dirección no disponible"}</p>
-                        <p className="mt-1 text-xs text-slate-500">{isInstitutional ? "La dirección y las coordenadas exactas están protegidas." : "La ubicación exacta sigue disponible en el mapa operativo."}</p>
-                      </>
+                      <button onClick={() => void reportOperation(selectedReport.id, currentUser?.id ? "claim" : "acknowledge")} disabled={operationLoading} className="rounded-xl bg-blue-600 px-4 py-3 text-sm font-black hover:bg-blue-500 disabled:opacity-50">{operationLoading ? "Guardando…" : currentUser?.id ? "✋ Tomar alerta" : "✓ Marcar como revisada"}</button>
                     )}
                   </div>
+                </div>}
+
+                {!isInstitutional && (
+                  <div className="rounded-2xl border border-emerald-500/25 bg-emerald-950/15 p-4">
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">📡 Derivación operativa automática</p>
+                    <p className="mt-1 text-xs leading-5 text-slate-400">Los accesos operativos activos de esta jurisdicción reciben el incidente según su tipo de servicio.</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {routedServices(selectedReport.category).map((service) => (
+                        <span key={service} className="rounded-full border border-emerald-500/30 bg-slate-950 px-3 py-1.5 text-xs font-bold text-emerald-200">✓ {service}</span>
+                      ))}
+                    </div>
+                  </div>
                 )}
+
+                {!isInstitutional && <div className="rounded-2xl border border-violet-500/25 bg-violet-950/15 p-4">
+                  <p className="text-xs font-bold uppercase tracking-wider text-violet-300">🕒 Línea de tiempo del incidente</p>
+                  <div className="mt-4 space-y-3 border-l-2 border-violet-500/30 pl-4">
+                    {timeline.length === 0 && <p className="text-sm text-slate-500">Cargando actividad…</p>}
+                    {timeline.map((event) => (
+                      <div key={event.id} className="relative rounded-xl bg-slate-950 p-3">
+                        <span className="absolute -left-[23px] top-4 h-3 w-3 rounded-full border-2 border-violet-300 bg-slate-950" />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <b className="text-sm text-slate-200">{event.action === "REPORT_CREATED" ? "Alerta recibida" : event.action === "REPORT_CLAIMED" ? "Operador asignado" : event.action === "REPORT_STATUS_CHANGED" ? "Estado actualizado" : event.action === "REPORT_RELEASED" ? "Alerta liberada" : "Actividad registrada"}</b>
+                          <span className="text-[11px] text-slate-500">{formatDate(event.createdAt)}</span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-400">{event.details || event.actorName} · {event.actorName}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>}
+
 {!isInstitutional && <div className="rounded-2xl border border-cyan-500/30 bg-cyan-950/20 p-4">
   <div>
     <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">
@@ -1804,6 +1809,9 @@ const [aiError, setAiError] = useState<string | null>(null);
     </div>
   )} 
 </div>}
+                </div>
+              </div>
+              <div className="ops-report-footer">
                 {!isInstitutional && <div>
                   <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">Cambiar estado</p>
                   <div className="flex flex-wrap gap-2">
@@ -1817,7 +1825,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                 {!isInstitutional && selectedReport.latitude !== null && selectedReport.longitude !== null && (
                   <button
                     onClick={() => highlightInProjection(selectedReport)}
-                    className="w-full rounded-2xl border border-amber-400/50 bg-amber-500/15 py-4 font-black text-amber-200 hover:bg-amber-500/25"
+                    className="ops-button rounded-xl border border-amber-400/50 bg-amber-500/15 font-black text-amber-200 hover:bg-amber-500/25"
                   >
                     📺 Resaltar 2 min en la proyección
                   </button>
@@ -1825,7 +1833,7 @@ const [aiError, setAiError] = useState<string | null>(null);
 
                 <button
                   onClick={returnToMap}
-                  className="w-full rounded-2xl bg-red-600 py-4 font-black hover:bg-red-500"
+                  className="ops-button rounded-xl bg-red-600 font-black hover:bg-red-500"
                 >
                   ← Volver al mapa principal
                 </button>

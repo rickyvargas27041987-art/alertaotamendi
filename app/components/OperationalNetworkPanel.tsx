@@ -495,17 +495,17 @@ export default function OperationalNetworkPanel() {
           onClick={() => setOpen(false)}
         >
           <div
-            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl overflow-y-auto rounded-[30px] border border-cyan-700/50 bg-slate-950 p-4 shadow-2xl sm:p-6"
+            role="dialog" aria-modal="true" aria-label="Red Operativa" className="ops-dialog ops-compact w-full max-w-6xl rounded-2xl border border-cyan-700/50 bg-slate-950 shadow-2xl"
             onClick={(event) =>
               event.stopPropagation()
             }
           >
-            <div className="flex items-start justify-between gap-4">
+            <div className="ops-dialog-heading flex items-start justify-between gap-2 border-b border-slate-800">
               <div>
                 <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
                   Coordinación multi-organismo
                 </p>
-                <h2 className="mt-1 text-2xl font-black sm:text-3xl">
+                <h2 className="text-xl font-black">
                   🛡️ Red Operativa
                 </h2>
                 <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
@@ -531,7 +531,7 @@ export default function OperationalNetworkPanel() {
               </div>
             )}
 
-            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="ops-toolbar ops-counts">
               <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
                   Redes
@@ -580,7 +580,7 @@ export default function OperationalNetworkPanel() {
               </div>
             </div>
 
-            <div className="mt-5 flex items-center justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-2">
               <div>
                 <h3 className="text-xl font-black">
                   Organismos de la red
@@ -601,7 +601,7 @@ export default function OperationalNetworkPanel() {
               </button>
             </div>
 
-            <div className="mt-4 space-y-5">
+            <div className="ops-dialog-scroll space-y-2">
               {!loading && networks.length === 0 && (
                 <div className="rounded-3xl border border-amber-700/50 bg-amber-950/25 p-5 text-sm text-amber-100">
                   No se encontró una Red Operativa para tu
@@ -647,9 +647,9 @@ export default function OperationalNetworkPanel() {
                     )}
                   </div>
 
-                  <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                     {network.organizations.length === 0 && (
-                      <div className="md:col-span-2 xl:col-span-3 rounded-2xl border border-dashed border-slate-700 bg-slate-950/50 p-6 text-center">
+                      <div className="md:col-span-2 lg:col-span-3 rounded-2xl border border-dashed border-slate-700 bg-slate-950/50 p-6 text-center">
                         <p className="text-3xl">🧩</p>
                         <p className="mt-2 font-bold text-slate-300">
                           Todavía no hay organismos cargados.
@@ -684,7 +684,7 @@ export default function OperationalNetworkPanel() {
                                 </div>
 
                                 <div className="min-w-0">
-                                  <p className="truncate font-black text-white">
+                                  <p className="break-words font-black text-white">
                                     {organization.name}
                                   </p>
                                   <p className="mt-1 text-xs font-semibold text-cyan-300">
@@ -777,7 +777,6 @@ export default function OperationalNetworkPanel() {
                   </div>
                 </section>
               ))}
-            </div>
 
             {!canEdit && (
               <p className="mt-5 rounded-2xl border border-slate-800 bg-slate-900 p-3 text-xs leading-5 text-slate-500">
@@ -786,6 +785,7 @@ export default function OperationalNetworkPanel() {
                 está reservada a administradores del Centro.
               </p>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -796,15 +796,15 @@ export default function OperationalNetworkPanel() {
           onClick={closeMembers}
         >
           <div
-            className="max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl overflow-y-auto rounded-[28px] border border-cyan-800/60 bg-slate-950 p-4 shadow-2xl sm:p-5"
+            role="dialog" aria-modal="true" aria-label="Miembros del organismo" className="ops-dialog ops-compact w-full max-w-4xl rounded-2xl border border-cyan-800/60 bg-slate-950 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4">
+            <div className="ops-dialog-heading flex items-start justify-between gap-2 border-b border-slate-800">
               <div>
                 <p className="text-xs font-black uppercase tracking-widest text-cyan-300">
                   Miembros del organismo
                 </p>
-                <h3 className="mt-1 text-2xl font-black">
+                <h3 className="text-xl font-black">
                   {TYPE_ICONS[memberOrganization.type] || "🏢"}{" "}
                   {memberOrganization.name}
                 </h3>
@@ -823,6 +823,7 @@ export default function OperationalNetworkPanel() {
               </button>
             </div>
 
+            <div className="ops-dialog-scroll">
             {memberError && (
               <div className="mt-4 rounded-2xl border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">
                 {memberError}
@@ -1109,6 +1110,7 @@ export default function OperationalNetworkPanel() {
                 pero no modificar sus roles ni membresías.
               </p>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -1123,14 +1125,14 @@ export default function OperationalNetworkPanel() {
             onClick={(event) =>
               event.stopPropagation()
             }
-            className="max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-[28px] border border-cyan-800/60 bg-slate-950 p-5 shadow-2xl"
+            role="dialog" aria-modal="true" aria-label="Administrar organismo" className="ops-dialog ops-compact w-full max-w-3xl rounded-2xl border border-cyan-800/60 bg-slate-950 shadow-2xl"
           >
-            <div className="flex items-start justify-between gap-3">
+            <div className="ops-dialog-heading flex items-start justify-between gap-2 border-b border-slate-800">
               <div>
                 <p className="text-xs font-black uppercase tracking-widest text-cyan-300">
                   Red Operativa
                 </p>
-                <h3 className="mt-1 text-2xl font-black">
+                <h3 className="text-xl font-black">
                   {form.organizationId
                     ? "Administrar organismo"
                     : "Agregar organismo"}
@@ -1146,7 +1148,7 @@ export default function OperationalNetworkPanel() {
               </button>
             </div>
 
-            <div className="mt-5 space-y-4">
+            <div className="ops-dialog-scroll ops-form-fields">
               <label className="block text-sm font-bold">
                 Nombre del organismo
                 <input
@@ -1227,7 +1229,7 @@ export default function OperationalNetworkPanel() {
                 </span>
               </label>
 
-              <label className="flex items-start gap-3 rounded-2xl border border-violet-800/50 bg-violet-950/20 p-4">
+              <label className="ops-wide flex items-start gap-3 rounded-xl border border-violet-800/50 bg-violet-950/20 p-4">
                 <input
                   type="checkbox"
                   checked={
@@ -1257,7 +1259,7 @@ export default function OperationalNetworkPanel() {
               </label>
 
               {form.organizationId && (
-                <label className="flex items-start gap-3 rounded-2xl border border-slate-700 bg-slate-900 p-4">
+                <label className="ops-wide flex items-start gap-3 rounded-xl border border-slate-700 bg-slate-900 p-4">
                   <input
                     type="checkbox"
                     checked={form.active}
@@ -1290,7 +1292,7 @@ export default function OperationalNetworkPanel() {
                 !form.name.trim() ||
                 !form.networkId
               }
-              className="mt-6 w-full rounded-2xl bg-cyan-600 py-4 font-black text-white hover:bg-cyan-500 disabled:opacity-40"
+              className="ops-submit rounded-xl bg-cyan-600 font-black text-white hover:bg-cyan-500 disabled:opacity-40"
             >
               {saving
                 ? "GUARDANDO…"

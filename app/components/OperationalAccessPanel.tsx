@@ -357,15 +357,15 @@ export default function OperationalAccessPanel() {
           onClick={() => setOpen(false)}
         >
           <div
-            className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-3xl border border-cyan-800/60 bg-slate-950 p-5 shadow-2xl"
+            role="dialog" aria-modal="true" aria-label="Acceso móvil operativo" className="ops-dialog ops-compact w-full max-w-5xl rounded-2xl border border-cyan-800/60 bg-slate-950 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4">
+            <div className="ops-dialog-heading flex items-start justify-between gap-2 border-b border-slate-800">
               <div>
                 <p className="text-xs font-bold uppercase tracking-widest text-cyan-300">
                   Red Operativa · acceso temporal
                 </p>
-                <h2 className="mt-1 text-2xl font-black">
+                <h2 className="text-xl font-black">
                   📱 Acceso móvil operativo
                 </h2>
                 <p className="mt-1 text-sm leading-6 text-slate-400">
@@ -384,6 +384,7 @@ export default function OperationalAccessPanel() {
               </button>
             </div>
 
+            <div className="ops-dialog-scroll">
             {error && (
               <div className="mt-4 rounded-2xl border border-red-700 bg-red-950/40 p-3 text-sm text-red-200">
                 {error}
@@ -433,13 +434,14 @@ export default function OperationalAccessPanel() {
             </div>
 
             {selectedOrganization ? (
-              <>
+              <div className="ops-access-grid">
+                <div>
                 <div className="mt-4 rounded-3xl border border-cyan-500/30 bg-cyan-950/20 p-5 text-center">
                   <p className="text-xs font-bold uppercase tracking-widest text-cyan-300">
                     Código vigente de {selectedOrganization.shortName || "este organismo"}
                   </p>
 
-                  <p className="mt-2 font-mono text-5xl font-black tracking-[0.18em] text-white">
+                  <p className="mt-2 ops-access-code font-mono font-black tracking-[0.18em] text-white">
                     {loading && !code ? "••••••" : code || "------"}
                   </p>
 
@@ -483,6 +485,8 @@ export default function OperationalAccessPanel() {
                   </div>
                 </div>
 
+                </div>
+                <div>
                 <div className="mt-4">
                   <div className="flex items-center justify-between gap-3">
                     <div>
@@ -557,7 +561,8 @@ export default function OperationalAccessPanel() {
                     servicio.
                   </p>
                 </div>
-              </>
+                </div>
+              </div>
             ) : (
               <div className="mt-4 rounded-2xl border border-amber-800/50 bg-amber-950/20 p-4 text-sm text-amber-200">
                 No hay organismos habilitados para acceso móvil.
@@ -569,6 +574,7 @@ export default function OperationalAccessPanel() {
               consultas, cambios de estado y aperturas de navegación quedan
               registrados.
             </p>
+            </div>
           </div>
         </div>
       )}

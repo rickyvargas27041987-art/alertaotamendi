@@ -35,6 +35,7 @@ export default function CoincidenciasPage() {
   const router = useRouter();
   const [matches, setMatches] = useState<Match[]>([]);
   const [status, setStatus] = useState("pendiente");
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -104,16 +105,19 @@ export default function CoincidenciasPage() {
     }
   }
 
+  const term = search.trim().toLocaleLowerCase("es-AR");
+  const visibleMatches = matches.filter((match) => !term || [match.target?.title, match.reportCategory, match.reportLocality, match.reportDistrict, match.reportProvince, match.reason, String(match.reportId)].some((value) => value?.toLocaleLowerCase("es-AR").includes(term)));
+
   return (
-    <main className="min-h-screen bg-slate-950 p-4 text-white sm:p-6">
-      <div className="mx-auto max-w-7xl">
-        <header className="flex flex-col gap-4 rounded-3xl border border-slate-800 bg-slate-900/80 p-5 md:flex-row md:items-center md:justify-between">
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="ops-page mx-auto max-w-[1920px]">
+        <header className="ops-heading rounded-2xl border border-slate-800 bg-slate-900/80">
           <div>
             <p className="text-xs font-black uppercase tracking-[0.2em] text-amber-400">
               Centro de Monitoreo
             </p>
-            <h1 className="mt-1 text-3xl font-black">⚠️ Coincidencias de seguimiento</h1>
-            <p className="mt-2 text-sm text-slate-400">
+            <h1 className="text-xl font-black">⚠️ Coincidencias de seguimiento</h1>
+            <p className="text-xs text-slate-400">
               Comparación nacional automática. Toda coincidencia requiere revisión humana.
             </p>
           </div>
@@ -122,21 +126,21 @@ export default function CoincidenciasPage() {
             <button
               type="button"
               onClick={() => router.push("/admin/seguimientos")}
-              className="rounded-2xl border border-cyan-700 bg-cyan-950/30 px-4 py-3 text-sm font-bold text-cyan-200"
+              className="ops-button rounded-xl border border-cyan-700 bg-cyan-950/30 font-bold text-cyan-200"
             >
               🎯 Seguimientos
             </button>
             <button
               type="button"
               onClick={() => router.push("/admin")}
-              className="rounded-2xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm font-bold"
+              className="ops-button rounded-xl border border-slate-700 bg-slate-950 font-bold"
             >
               ← Volver al monitoreo
             </button>
           </div>
         </header>
 
-        <section className="mt-4 flex flex-wrap gap-2">
+        <section className="ops-toolbar">
           {[
             ["pendiente", "Pendientes"],
             ["confirmada", "Confirmadas"],
@@ -145,7 +149,8 @@ export default function CoincidenciasPage() {
           ].map(([value, label]) => (
             <button
               key={value}
-              onClick={() => setStatus(value)}
+              aria-pressed={status === value}
+              onClick={() => { setSearch(""); setStatus(value); }}
               className={`rounded-xl border px-4 py-2 text-sm font-bold ${
                 status === value
                   ? "border-amber-400 bg-amber-500/15 text-amber-200"
@@ -155,32 +160,36 @@ export default function CoincidenciasPage() {
               {label}
             </button>
           ))}
+          <input aria-label="Buscar coincidencias" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar reporte, referencia o localidad" className="ops-search flex-1 rounded-lg border border-slate-700 bg-slate-950 text-sm" />
+          <span className="text-xs text-slate-400">{loading ? "Cargando..." : `${visibleMatches.length} resultados`}</span>
+          <button type="button" disabled={loading} onClick={() => void load(status)} className="ops-button rounded-lg border border-slate-700 bg-slate-900 font-bold disabled:opacity-50">↻ Actualizar</button>
         </section>
 
         {error && (
-          <div className="mt-4 rounded-2xl border border-red-800 bg-red-950/30 p-4 text-sm text-red-200">
+          <div role="alert" className="ops-notice rounded-xl border border-red-800 bg-red-950/30 text-sm text-red-200">
             {error}
           </div>
         )}
 
+        <section aria-label="Resultados de coincidencias" className="ops-pane ops-compact ops-fill rounded-2xl border border-slate-800 bg-slate-900/60"><div className="ops-scroll">
         {loading ? (
           <div className="mt-4 rounded-3xl border border-slate-800 bg-slate-900 p-10 text-center text-slate-500">
             Cargando coincidencias…
           </div>
-        ) : matches.length === 0 ? (
+        ) : visibleMatches.length === 0 ? (
           <div className="mt-4 rounded-3xl border border-slate-800 bg-slate-900 p-10 text-center">
             <p className="text-4xl">✓</p>
-            <p className="mt-3 font-black">No hay coincidencias en esta sección.</p>
+            <p className="mt-3 font-black">{search.trim() ? "No hay coincidencias para esta búsqueda." : "No hay coincidencias en esta sección."}</p>
             <p className="mt-1 text-sm text-slate-500">
               El sistema seguirá comparando automáticamente los nuevos reportes de todo el país.
             </p>
           </div>
         ) : (
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
-            {matches.map((match) => (
+          <div className="grid gap-2 lg:grid-cols-2">
+            {visibleMatches.map((match) => (
               <article
                 key={match.id}
-                className="rounded-3xl border border-amber-500/25 bg-slate-900 p-5"
+                className="rounded-xl border border-amber-500/25 bg-slate-950 p-3"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -210,10 +219,10 @@ export default function CoincidenciasPage() {
                       <img
                         src={match.target.imageUrl}
                         alt="Referencia"
-                        className="h-44 w-full rounded-2xl border border-slate-700 object-cover"
+                        className="ops-match-image w-full rounded-xl border border-slate-700 bg-black object-contain"
                       />
                     ) : (
-                      <div className="flex h-44 items-center justify-center rounded-2xl border border-slate-800 bg-slate-950 text-4xl">
+                      <div className="ops-match-image flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-950 text-4xl">
                         {match.target?.type === "PERSON" ? "👤" : "🚗"}
                       </div>
                     )}
@@ -225,10 +234,10 @@ export default function CoincidenciasPage() {
                       <img
                         src={match.reportImageUrl}
                         alt="Nuevo reporte"
-                        className="h-44 w-full rounded-2xl border border-slate-700 object-cover"
+                        className="ops-match-image w-full rounded-xl border border-slate-700 bg-black object-contain"
                       />
                     ) : (
-                      <div className="flex h-44 items-center justify-center rounded-2xl border border-slate-800 bg-slate-950 text-4xl">
+                      <div className="ops-match-image flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-950 text-4xl">
                         📍
                       </div>
                     )}
@@ -283,6 +292,7 @@ export default function CoincidenciasPage() {
             ))}
           </div>
         )}
+        </div></section>
       </div>
     </main>
   );

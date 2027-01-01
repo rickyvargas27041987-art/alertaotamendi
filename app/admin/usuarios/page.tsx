@@ -252,6 +252,8 @@ function UserAccessEditor({
 export default function UsuariosPage() {
   const router = useRouter();
   const [users, setUsers] = useState<User[]>([]);
+  const [search, setSearch] = useState("");
+  const [accountFilter, setAccountFilter] = useState("all");
   const [error, setError] = useState("");
   const [checkoutLink, setCheckoutLink] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -401,36 +403,44 @@ export default function UsuariosPage() {
     return { total: users.length, active, pending };
   }, [users]);
 
+  const visibleUsers = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase("es-AR");
+    return users.filter((u) => (accountFilter === "all" || (accountFilter === "active" ? u.active : !u.active)) &&
+      (!term || [u.name, u.username, roleLabel[u.role] || u.role, organizationLabel[u.organizationType] || u.organizationType, ...u.zones.flatMap((z) => [z.province, z.district, z.locality])]
+        .some((value) => value?.toLocaleLowerCase("es-AR").includes(term))));
+  }, [users, search, accountFilter]);
+
   return (
-    <main className="min-h-screen bg-slate-950 p-4 text-white sm:p-8">
-      <div className="mx-auto max-w-7xl">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <main className="min-h-screen bg-slate-950 text-white">
+      <div className="ops-page mx-auto max-w-[1920px]">
+        <header className="ops-heading rounded-2xl border border-slate-800 bg-slate-900/80">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-red-400">Administración</p>
-            <h1 className="text-3xl font-black">Usuarios del Centro</h1>
+            <h1 className="text-xl font-black">Usuarios del Centro</h1>
             <p className="mt-1 text-sm text-slate-400">Organismos, permisos, jurisdicciones y suscripciones.</p>
           </div>
           <div className="flex gap-2">
             <a href="/admin/auditoria" className="rounded-xl border border-slate-700 px-4 py-2">📋 Auditoría</a>
             <button onClick={() => router.push("/admin")} className="rounded-xl border border-slate-700 px-4 py-2">← Monitoreo</button>
           </div>
-        </div>
+        </header>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+        <div className="ops-toolbar ops-counts">
           <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-500">Usuarios</p><p className="text-2xl font-black">{counts.total}</p></div>
           <div className="rounded-2xl border border-emerald-900/50 bg-slate-900 p-4"><p className="text-xs text-slate-500">Suscripciones activas</p><p className="text-2xl font-black text-emerald-300">{counts.active}</p></div>
           <div className="rounded-2xl border border-amber-900/50 bg-slate-900 p-4"><p className="text-xs text-slate-500">Pendientes / suspendidas</p><p className="text-2xl font-black text-amber-300">{counts.pending}</p></div>
         </div>
 
-        {error && <div className="mt-4 rounded-2xl border border-red-800 bg-red-950/40 p-4 text-sm font-semibold text-red-200">{error}</div>}
+        {error && <div className="ops-notice rounded-xl border border-red-800 bg-red-950/40 text-sm font-semibold text-red-200">{error}</div>}
 
-        {checkoutLink && <div className="mt-4 rounded-2xl border border-sky-800 bg-sky-950/40 p-4 text-sm">
+        {checkoutLink && <div className="ops-notice rounded-xl border border-sky-800 bg-sky-950/40 text-sm">
           Enlace listo. No se realizó un pago desde esta pantalla.
           <a href={checkoutLink} target="_blank" rel="noopener noreferrer" className="ml-2 font-bold text-sky-200 underline">Abrir Mercado Pago</a>
         </div>}
-        <div className="mt-6 grid gap-6 xl:grid-cols-[390px_1fr]">
-          <form onSubmit={create} className="h-fit rounded-3xl border border-slate-800 bg-slate-900 p-5">
-            <h2 className="text-xl font-black">Crear usuario</h2>
+        <div className="ops-workspace ops-users">
+          <form onSubmit={create} className="ops-pane ops-compact rounded-2xl border border-slate-800 bg-slate-900">
+            <h2 className="ops-pane-title font-black">Crear usuario</h2>
+            <div className="ops-scroll ops-form-fields">
             {[
               ["name", "Nombre"],
               ["username", "Usuario"],
@@ -496,12 +506,17 @@ export default function UsuariosPage() {
                 <option value="ANNUAL">Anual · pendiente de pago</option>
               </select>
             </label>
-            <button className="mt-5 w-full rounded-xl bg-red-600 p-3 font-black">Crear usuario</button>
-            <p className="mt-3 text-xs leading-5 text-slate-500">“Partido completo” incluye todas sus localidades. El perfil institucional solo recibe mapa aproximado, actividad y estadísticas: no recibe direcciones exactas, descripción, evidencia, responsables ni controles operativos.</p>
+            <p className="ops-wide text-xs leading-5 text-slate-400">“Partido completo” incluye todas sus localidades. El perfil institucional solo recibe mapa aproximado, actividad y estadísticas: no recibe direcciones exactas, descripción, evidencia, responsables ni controles operativos.</p>
+            </div>
+            <button type="submit" className="ops-submit rounded-xl bg-red-600 font-black">Crear usuario</button>
           </form>
 
-          <section className="space-y-4">
-            {users.map((u) => (
+          <section className="ops-pane ops-compact rounded-2xl border border-slate-800 bg-slate-900/60">
+            <div className="ops-pane-title flex items-center justify-between gap-2"><h2 className="font-black">Usuarios registrados</h2><span className="text-xs text-slate-400">{visibleUsers.length} de {users.length}</span></div>
+            <div className="ops-toolbar"><input aria-label="Buscar usuarios" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar nombre, usuario, organismo o zona" className="ops-search min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950" /><select aria-label="Estado de la cuenta" value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 text-sm"><option value="all">Todas las cuentas</option><option value="active">Activas</option><option value="inactive">Suspendidas</option></select></div>
+            <div className="ops-scroll space-y-2">
+            {visibleUsers.length === 0 && <p className="rounded-xl bg-slate-950 p-4 text-sm text-slate-400">No hay usuarios en esta vista.</p>}
+            {visibleUsers.map((u) => (
               <article key={u.id} className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-[250px] flex-1">
@@ -528,7 +543,9 @@ export default function UsuariosPage() {
                     </div>
                   </div>
 
-                  <div className="w-full rounded-2xl border border-slate-700 bg-slate-950/70 p-4 lg:w-[430px]">
+                  <details className="ops-user-details w-full rounded-xl border border-slate-700 bg-slate-950/70">
+                    <summary className="cursor-pointer px-3 py-2 text-sm font-bold text-slate-200">Suscripción: {planLabel[u.subscriptionPlan] || u.subscriptionPlan} · <span className={u.subscriptionStatus === "ACTIVE" ? "text-emerald-300" : "text-amber-300"}>{statusLabel[u.subscriptionStatus] || u.subscriptionStatus}</span> — Administrar</summary>
+                    <div className="p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Suscripción</p>
@@ -564,6 +581,7 @@ export default function UsuariosPage() {
                       </div>
                     )}
                   </div>
+                  </details>
                 </div>
 
                 <div className="mt-3 flex justify-end">
@@ -574,6 +592,7 @@ export default function UsuariosPage() {
                 </div>
               </article>
             ))}
+            </div>
           </section>
         </div>
       </div>

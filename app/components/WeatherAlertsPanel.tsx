@@ -603,18 +603,18 @@ export default function WeatherAlertsPanel({
       {open && (
         <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm">
 
-          <div className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-sky-500/30 bg-slate-950 shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-label="Alertas meteorológicas oficiales" className="ops-smn ops-compact flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-sky-500/30 bg-slate-950 shadow-2xl">
 
             {/* ENCABEZADO */}
 
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950 px-4 py-3">
+            <div className="ops-dialog-heading flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-950">
 
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-300">
                   🌦️ Meteorología oficial
                 </p>
 
-                <h2 className="mt-1 text-xl font-black text-white">
+                <h2 className="text-lg font-black text-white">
                   Alertas del Servicio Meteorológico Nacional
                 </h2>
 
@@ -649,6 +649,7 @@ export default function WeatherAlertsPanel({
             )}
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="ops-smn-summary">
             {/* RESUMEN */}
 
             <div className="border-b border-slate-800 p-4">
@@ -706,7 +707,7 @@ export default function WeatherAlertsPanel({
 
             {/* ESTADO DE FUENTE */}
 
-            <div className="grid grid-cols-2 gap-3 border-b border-slate-800 p-4">
+            <div className="grid grid-cols-2 gap-2 border-b border-slate-800 p-4">
 
               <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3">
 
@@ -714,7 +715,7 @@ export default function WeatherAlertsPanel({
                   En tu jurisdicción
                 </p>
 
-                <p className="mt-1 text-3xl font-black text-white">
+                <p className="mt-1 text-xl font-black text-white">
                   {
                     alerts.length
                   }
@@ -780,6 +781,8 @@ export default function WeatherAlertsPanel({
 
             </div>
 
+            </div>
+
             {/* LISTA */}
 
             <div className="p-4">
@@ -798,7 +801,7 @@ export default function WeatherAlertsPanel({
 
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-2">
 
                   {alerts.map(
                     (alert) => {

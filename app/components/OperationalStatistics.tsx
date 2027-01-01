@@ -77,8 +77,8 @@ export default function OperationalStatistics({ reports }: { reports: StatsRepor
   const localities = entries(reports.map((report) => report.locality || report.district || "Sin localidad")).slice(0, 6);
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+    <div className="ops-compact space-y-2">
+      <div className="ops-toolbar ops-counts">
         {[
           ["Reportes", reports.length, "text-white"],
           ["Activos", active, "text-orange-300"],
@@ -98,18 +98,18 @@ export default function OperationalStatistics({ reports }: { reports: StatsRepor
           <div><h3 className="font-black">Actividad de los últimos 7 días</h3><p className="mt-1 text-xs text-slate-500">Cantidad de alertas recibidas por día</p></div>
           <span className="text-xs font-bold text-cyan-300">EN TIEMPO REAL</span>
         </div>
-        <div className="mt-5 flex h-44 items-end gap-2 sm:gap-4">
+        <div className="mt-3 flex h-32 items-end gap-2 sm:gap-4">
           {days.map((day) => (
             <div key={day.label} className="flex h-full flex-1 flex-col items-center justify-end gap-2">
               <b className="text-xs tabular-nums text-slate-300">{day.count}</b>
-              <div className="w-full rounded-t-lg bg-gradient-to-t from-cyan-700 to-cyan-400 transition-all" style={{ height: `${Math.max(3, (day.count / dayMax) * 120)}px` }} />
+              <div className="w-full rounded-t-lg bg-gradient-to-t from-cyan-700 to-cyan-400 transition-all" style={{ height: `${Math.max(3, (day.count / dayMax) * 84)}px` }} />
               <span className="text-[10px] uppercase text-slate-500">{day.label}</span>
             </div>
           ))}
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         <Bars title="Por categoría" values={entries(reports.map((report) => report.category))} />
         <Bars title="Por prioridad" values={entries(reports.map(priority))} labels={{ critical: "🔴 Crítica", high: "🟠 Alta", medium: "🟡 Media", low: "🟢 Baja" }} />
         <Bars title="Por estado" values={entries(reports.map((report) => report.status))} labels={{ pendiente: "Pendiente", en_analisis: "En análisis", verificada: "Verificada", resuelta: "Resuelta", descartada: "Descartada" }} />
