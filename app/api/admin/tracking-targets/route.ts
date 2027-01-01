@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { isTrackingPhotoUrl } from "@/lib/trackingForm.mjs";
 import { audit, canManageCenter, getMonitorActor, type MonitorActor } from "@/lib/monitorAuth";
 
 const VALID_TYPES = ["PERSON", "VEHICLE"] as const;
@@ -40,12 +41,14 @@ export async function POST(request: Request) {
     const province = String(body.province ?? "").trim();
     const district = String(body.district ?? "").trim();
     const locality = clean(body.locality);
+    const imageUrl = clean(body.imageUrl);
     if (!VALID_TYPES.includes(type as (typeof VALID_TYPES)[number])) return NextResponse.json({ success: false, error: "Tipo de seguimiento inválido." }, { status: 400 });
     if (title.length < 2 || reason.length < 2) return NextResponse.json({ success: false, error: "Completá una referencia y el motivo." }, { status: 400 });
     if (!province || !district) return NextResponse.json({ success: false, error: "La jurisdicción está incompleta." }, { status: 400 });
     if (!actorAllowsZone(actor, province, district, locality)) return NextResponse.json({ success: false, error: "No tenés permiso para crear seguimientos en esa jurisdicción." }, { status: 403 });
+    if (imageUrl && !isTrackingPhotoUrl(imageUrl, process.env.NEXT_PUBLIC_SUPABASE_URL)) return NextResponse.json({ success: false, error: "La foto debe cargarse desde el formulario de seguimiento." }, { status: 400 });
     const target = await prisma.trackingTarget.create({ data: {
-      type, title, reason, description: clean(body.description), imageUrl: clean(body.imageUrl), province, district, locality, active: true,
+      type, title, reason, description: clean(body.description), imageUrl, province, district, locality, active: true,
       createdById: actor.id, createdByName: actor.name,
       personAge: type === "PERSON" ? clean(body.personAge) : null,
       personFeatures: type === "PERSON" ? clean(body.personFeatures) : null,
