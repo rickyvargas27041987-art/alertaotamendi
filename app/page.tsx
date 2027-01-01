@@ -532,7 +532,7 @@ export default function Home() {
 
       showToast(
         id,
-        payload.title || "🚨 Alerta cercana",
+        payload.title || "Alerta OTAM · 🚨 Alerta cercana",
         payload.body || "Se registró una alerta cerca tuyo.",
         payload.priority === "critical" || payload.priority === "high"
       );
@@ -586,7 +586,7 @@ export default function Home() {
             const important = IMPORTANT_CATEGORIES.has(report.category);
             showToast(
               report.id,
-              important ? "🚨 Alerta cercana" : "ℹ️ Aviso cerca tuyo",
+              important ? "Alerta OTAM · 🚨 Alerta cercana" : "Alerta OTAM · ℹ️ Aviso cerca tuyo",
               `${report.category} a aproximadamente ${distance.toFixed(1)} km de tu ubicación.`,
               important
             );

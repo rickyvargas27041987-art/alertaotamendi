@@ -44,9 +44,13 @@ self.addEventListener("push", (event) => {
     };
   }
 
-  const title =
-    data.title ||
-    "🚨 Alerta OTAM";
+  const rawTitle = typeof data.title === "string" ? data.title.trim() : "";
+  const oldBrand = rawTitle.match(/^([^\p{L}\p{N}]*?)alerta\s+otam(?:endi)?(?=$|[\s·:–—-])/iu);
+  const detail = oldBrand
+    ? rawTitle.slice(oldBrand[0].length).replace(/^[\s·:–—-]+/, "").trim()
+    : rawTitle;
+  const symbol = detail && oldBrand ? oldBrand[1].trim() : "";
+  const title = detail ? `Alerta OTAM · ${symbol ? symbol + " " : ""}${detail}` : "Alerta OTAM";
 
   const body =
     data.body ||

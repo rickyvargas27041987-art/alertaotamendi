@@ -3,6 +3,7 @@ import { XMLParser } from "fast-xml-parser";
 import { prisma } from "@/lib/prisma";
 import { sendFcmNotification } from "@/lib/fcm";
 import { sendWebPush } from "@/lib/webPush";
+import { weatherNotificationContent } from "@/lib/notificationBrand.mjs";
 
 const DEFAULT_SMN_CAP_URL = "https://ssl.smn.gob.ar/CAP/AR.php";
 const SOURCE_KEY = "SMN_CAP";
@@ -609,49 +610,6 @@ function pushPriority(
   return "normal";
 }
 
-function notificationTitle(
-  alert: ParsedCapAlert
-) {
-  if (
-    alert.severity?.toLowerCase() ===
-    "extreme"
-  ) {
-    return "🚨 Alerta meteorológica oficial";
-  }
-
-  if (
-    alert.severity?.toLowerCase() ===
-    "severe"
-  ) {
-    return "⚠️ Alerta meteorológica oficial";
-  }
-
-  return "🌦️ Aviso meteorológico oficial";
-}
-
-function notificationBody(
-  alert: ParsedCapAlert
-) {
-  const headline =
-    alert.headline?.trim();
-
-  if (headline) {
-    return headline.slice(0, 220);
-  }
-
-  const area =
-    alert.areaDescription?.trim();
-
-  if (area) {
-    return `${alert.event} · ${area}`.slice(
-      0,
-      220
-    );
-  }
-
-  return alert.event.slice(0, 220);
-}
-
 /* =========================================================
    ENTREGA
 ========================================================= */
@@ -727,11 +685,7 @@ async function notifyAlert(
         )
     );
 
-  const title =
-    notificationTitle(alert);
-
-  const body =
-    notificationBody(alert);
+  const { title, body } = weatherNotificationContent(alert);
 
   const priority =
     pushPriority(alert.severity);

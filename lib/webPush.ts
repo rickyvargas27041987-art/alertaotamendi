@@ -1,4 +1,6 @@
 import webpush from "web-push";
+import { brandedNotificationTitle } from "@/lib/notificationBrand.mjs";
+import { brandIcon } from "@/lib/brand";
 
 type StoredSubscription = {
   endpoint: string;
@@ -119,8 +121,9 @@ export async function sendWebPush(
         },
 
         JSON.stringify({
-          title:
-            payload.title,
+          title: brandedNotificationTitle(payload.title),
+          icon: brandIcon("siren", 192),
+          badge: brandIcon("siren", 192, true),
 
           body:
             payload.body,

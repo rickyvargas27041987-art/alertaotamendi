@@ -1,4 +1,5 @@
 import { createSign } from "crypto";
+import { brandedNotificationTitle } from "@/lib/notificationBrand.mjs";
 
 type FcmPayload = {
   title: string;
@@ -151,6 +152,7 @@ export async function sendFcmNotification(
     };
   }
 
+  const title = brandedNotificationTitle(payload.title);
   const accessToken =
     await getAccessToken(credentials);
 
@@ -171,14 +173,14 @@ export async function sendFcmNotification(
           ...(payload.showWhenBackground
             ? {
                 notification: {
-                  title: payload.title,
+                  title,
                   body: payload.body,
                 },
               }
             : {}),
 
           data: {
-            title: payload.title,
+            title,
             body: payload.body,
             url: payload.url,
             tag: payload.tag,
