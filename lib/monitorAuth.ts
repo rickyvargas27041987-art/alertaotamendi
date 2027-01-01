@@ -130,7 +130,7 @@ const ORGANIZATION_CATEGORIES: Record<MonitorActor["organizationType"], string[]
   FIRE: ["Incendio", "Accidente", "Emergencia"],
   MEDICAL: ["Accidente", "Emergencia"],
   CIVIL_DEFENSE: ["Defensa Civil", "Incendio", "Accidente", "Emergencia"],
-  MUNICIPAL: ["Delito / Robo", "Persona sospechosa", "Vehículo sospechoso", "Accidente", "Incendio", "Emergencia", "Defensa Civil"],
+  MUNICIPAL: ["Delito / Robo", "Persona sospechosa", "Vehículo sospechoso", "Accidente", "Incendio", "Emergencia", "Defensa Civil", "Mascotas perdidas"],
 };
 
 function organizationAllowsReport(actor: MonitorActor, report: { category?: string | null }) {

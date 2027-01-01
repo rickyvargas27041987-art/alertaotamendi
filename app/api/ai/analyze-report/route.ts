@@ -408,6 +408,7 @@ export async function POST(
        BUSCAR POSIBLES REPORTES RELACIONADOS
     ===================================================== */
 
+    if (report.category === "Mascotas perdidas") return NextResponse.json({ success: false, error: "Usá el panel Mascotas para comparar imágenes." }, { status: 400 });
     let nearbyReports: NearbyReport[] = [];
 
     if (
@@ -450,6 +451,7 @@ export async function POST(
             id: {
               not: report.id,
             },
+            category: { not: "Mascotas perdidas" },
 
             createdAt: {
               gte: startTime,

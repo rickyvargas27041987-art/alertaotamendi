@@ -239,6 +239,7 @@ const MARKER_CONFIG: Record<
     label: "Emergencia",
   },
 
+  "Mascotas perdidas": { color: "#0d9488", emoji: "🐾", label: "Mascotas" },
   "Defensa Civil": {
     color: "#0891b2",
     emoji: "🛡️",
@@ -292,6 +293,7 @@ const FILTROS = [
     label: "🛡️ Defensa Civil",
     value: "Defensa Civil",
   },
+  { label: "🐾 Mascotas", value: "Mascotas perdidas" },
 ];
 
 /* =========================================================

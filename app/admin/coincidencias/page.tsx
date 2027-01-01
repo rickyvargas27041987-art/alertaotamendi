@@ -123,6 +123,7 @@ export default function CoincidenciasPage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
+            <a href="/admin/mascotas" className="ops-button rounded-xl border border-teal-600 bg-teal-950/30 font-bold text-teal-200">🐾 Coincidencias de mascotas</a>
             <button
               type="button"
               onClick={() => router.push("/admin/seguimientos")}

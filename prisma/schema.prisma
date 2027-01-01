@@ -46,6 +46,7 @@ model Report {
   // un índice único parcial. Prisma lo modela como lista porque no representa
   // índices únicos parciales directamente.
   operationalIncidents OperationalIncident[] @relation("IncidentSourceReport")
+  petReport PetReport?
 
   @@index([assignedToId])
   @@index([status, createdAt])
@@ -917,4 +918,33 @@ model RequestRateLimit {
   updatedAt   DateTime @updatedAt
 
   @@index([expiresAt])
+}
+
+model PetReport {
+  reportId Int @id
+  report Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  kind String
+  phone String
+  lastScanAt DateTime?
+  lostMatches PetMatch[] @relation("LostPet")
+  foundMatches PetMatch[] @relation("FoundPet")
+
+  @@index([kind])
+}
+
+model PetMatch {
+  id Int @id @default(autoincrement())
+  lostReportId Int
+  foundReportId Int
+  lost PetReport @relation("LostPet", fields: [lostReportId], references: [reportId], onDelete: Cascade)
+  found PetReport @relation("FoundPet", fields: [foundReportId], references: [reportId], onDelete: Cascade)
+  confidence Float
+  reason String
+  method String
+  status String @default("pendiente")
+  createdAt DateTime @default(now())
+
+  @@unique([lostReportId, foundReportId])
+  @@index([foundReportId])
+  @@index([status])
 }

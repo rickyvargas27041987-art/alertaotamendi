@@ -1,4 +1,7 @@
 import { after, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { PET_CATEGORY, petValidation, normalizeContact, photoPath } from "@/lib/petReport.mjs";
+import { evaluatePetMatches } from "@/lib/petMatching";
 import { prisma } from "@/lib/prisma";
 import { canOperateReport, canViewReport, getMonitorActor } from "@/lib/monitorAuth";
 import { notifyOperationalResponders, notifyPreventivePolice } from "@/lib/operationalNotifications";
@@ -23,6 +26,7 @@ const VALID_CATEGORIES = [
   "Incendio",
   "Emergencia",
   "Defensa Civil",
+  PET_CATEGORY,
 ] as const;
 
 type ValidCategory =
@@ -750,6 +754,7 @@ export async function GET(request: Request) {
         {
           where: {
             createdAt: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+            category: { not: PET_CATEGORY },
             status: { notIn: ["resuelta", "descartada"] },
           },
           orderBy: {
@@ -930,6 +935,23 @@ export async function POST(
       );
     }
 
+    const isPet = category === PET_CATEGORY;
+    const phone = isPet ? normalizeContact(body.petPhone) : null;
+    if (isPet) {
+      const problem = petValidation(body.petKind, description, body.petPhone, Boolean(imageUrl));
+      if (problem) return NextResponse.json({ success: false, message: problem }, { status: 400 });
+      const storageUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      const path = photoPath(imageUrl, storageUrl);
+      if (!path) return NextResponse.json({ success: false, message: "Adjuntá una foto válida de la mascota." }, { status: 400 });
+      if (!storageUrl || !serviceKey) return NextResponse.json({ success: false, message: "No se pudo verificar la foto. Reintentá." }, { status: 503 });
+      const storage = createClient(storageUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { data, error } = await storage.storage.from("alertas").info(path);
+      if (error || !data || !/^image\/(jpeg|png|webp|heic|heif)$/i.test(data.contentType ?? "") || !data.size || data.size > 10 * 1024 * 1024) {
+        return NextResponse.json({ success: false, message: "La foto no se pudo verificar. Volvé a seleccionarla." }, { status: 400 });
+      }
+    }
+
     /* -----------------------------------------------------
        VALIDACIÓN UBICACIÓN
     ----------------------------------------------------- */
@@ -970,7 +992,8 @@ export async function POST(
         {
           data: {
             category,
-            description,
+            description: isPet ? (body.petKind === "lost" ? "[Perdida] " : "[Encontrada] ") + description : description,
+            ...(isPet ? { petReport: { create: { kind: body.petKind, phone: phone! } } } : {}),
 
             status:
               "pendiente",
@@ -1008,6 +1031,7 @@ export async function POST(
           data: jurisdiction,
         });
 
+        if (isPet) { await evaluatePetMatches(newReport.id); return; }
         const tasks: Promise<unknown>[] = [];
         tasks.push(
         syncOperationalIncidentFromReport(enrichedReport)

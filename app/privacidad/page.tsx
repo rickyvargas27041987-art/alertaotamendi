@@ -11,7 +11,7 @@ export default function PoliticaPrivacidad() {
     >
       <h1>Política de Privacidad – Alerta OTAM</h1>
 
-      <p>Última actualización: 16 de septiembre de 2026</p>
+      <p>Última actualización: 1 de enero de 2027</p>
 
       <p>
         Alerta OTAM es una aplicación de alertas ciudadanas cuyo objetivo es
@@ -40,8 +40,21 @@ export default function PoliticaPrivacidad() {
 
       <p>
         El usuario puede adjuntar voluntariamente fotografías, videos o audios
-        a un reporte. Estos archivos se utilizan para complementar la
+        a un reporte (la fotografía es obligatoria en reportes de mascotas). Estos archivos se utilizan para complementar la
         información comunicada mediante la aplicación.
+      </p>
+
+      <h2>Reportes de mascotas</h2>
+      <p>
+        Para reportar una mascota perdida o encontrada se requiere una foto,
+        una descripción y un teléfono de contacto. El número se guarda por separado
+        y se muestra únicamente al personal autorizado del Centro de Monitoreo,
+        para facilitar el contacto relacionado con el reporte. No se publica en el
+        mapa comunitario ni se envía al servicio de comparación inteligente.
+        Cuando el servicio está disponible, las fotos y descripciones pueden
+        procesarse mediante OpenAI para sugerir coincidencias entre mascotas.
+        Las sugerencias requieren revisión humana. Evitá incluir personas,
+        números de contacto u otros datos personales en las fotos y descripciones.
       </p>
 
       <h2>Notificaciones</h2>

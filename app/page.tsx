@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 import Image from "next/image";
 import { brandIcon } from "@/lib/brand";
+import { PET_CATEGORY, petValidation, normalizeContact } from "@/lib/petReport.mjs";
 
 declare global {
   interface Window {
@@ -52,6 +53,7 @@ const categories = [
   { icon: "🔥", title: "Incendio", label: "Incendio", helper: "Fuego, humo o riesgo de propagación", color: "bg-purple-500" },
   { icon: "🆘", title: "Emergencia", label: "Emergencia", helper: "Situación urgente que requiere atención inmediata", color: "bg-emerald-500" },
   { icon: "🛡️", title: "Defensa Civil", label: "Defensa Civil", helper: "Postes o cables caídos, árboles, animales sueltos, anegamientos y otros riesgos en la vía pública", color: "bg-cyan-600" },
+  { icon: "🐾", title: PET_CATEGORY, label: "Mascotas perdidas", helper: "Avisá si perdiste o encontraste una mascota", color: "bg-teal-600" },
   { icon: "🏥", title: "Centros de salud", label: "Centros de salud", helper: "Hospitales, clínicas, CAPS y centros médicos cerca de tu ubicación", color: "bg-rose-600", utility: true },
 ];
 
@@ -190,6 +192,8 @@ export default function Home() {
   const [isAndroidApp, setIsAndroidApp] = useState(false);
   const [selected, setSelected] = useState("");
   const [description, setDescription] = useState("");
+  const [petKind, setPetKind] = useState<"lost" | "found">("lost");
+  const [petPhone, setPetPhone] = useState("");
   const [civilDefenseType, setCivilDefenseType] = useState("");
   const [sending, setSending] = useState(false);
   const [sendStep, setSendStep] = useState("");
@@ -239,6 +243,7 @@ export default function Home() {
   const reportPositionRef = useRef<GeolocationPosition | null>(null);
   const reportPositionPending = useRef<Promise<GeolocationPosition> | null>(null);
   const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
+  const lastReportCategoryRef = useRef("");
   const civilTypeRef = useRef<HTMLSelectElement | null>(null);
 
   // A fixed report layout uses the visible viewport, including Android/ iOS keyboard resizing.
@@ -1017,6 +1022,11 @@ export default function Home() {
       civilTypeRef.current?.focus();
       return;
     }
+    if (selected === PET_CATEGORY) {
+      const problem = petValidation(petKind, description, petPhone, Boolean(photo));
+      if (problem) { setMessage("⚠️ " + problem); return; }
+      if (!photo || !/^image\/(jpeg|png|webp|heic|heif)$/i.test(photo.type) || photo.size <= 0) { setMessage("⚠️ Elegí una imagen JPG, PNG, WebP o HEIC."); return; }
+    }
     if (description.trim().length < 3) {
       setMessage("⚠️ Escribí al menos 3 caracteres sobre la situación.");
       descriptionRef.current?.focus();
@@ -1064,6 +1074,7 @@ export default function Home() {
           imageUrl,
           videoUrl,
           audioUrl,
+          ...(selected === PET_CATEGORY ? { petKind, petPhone: normalizeContact(petPhone) } : {}),
         }),
       });
 
@@ -1086,6 +1097,9 @@ export default function Home() {
 
       setMessage(`✅ Alerta enviada. Número de reporte: #${data.report?.id ?? ""}`);
       setDescription("");
+      setPetKind("lost");
+      lastReportCategoryRef.current = "";
+      setPetPhone("");
       setSelected("");
       setMainView("alertas");
       setCivilDefenseType("");
@@ -1962,6 +1976,8 @@ export default function Home() {
                 <button
                   key={category.title}
                   onClick={() => {
+                    if (category.title !== lastReportCategoryRef.current && (category.title === PET_CATEGORY || lastReportCategoryRef.current === PET_CATEGORY)) { setDescription(""); setPhoto(null); setVideo(null); setAudio(null); setPetPhone(""); setPetKind("lost"); }
+                    lastReportCategoryRef.current = category.title;
                     setSelected(category.title);
                     setCivilDefenseType("");
                     setMessage("");
@@ -1988,6 +2004,14 @@ export default function Home() {
           <>
             <div className="citizen-report-body">
               <div className="citizen-report-fields rounded-2xl border border-slate-800 bg-slate-900">
+                {selected === PET_CATEGORY && (
+                  <div className="grid grid-cols-2 gap-2" aria-label="Tipo de reporte de mascota">
+                    {(["lost", "found"] as const).map(kind => <button key={kind} type="button" disabled={sending} aria-pressed={petKind === kind} onClick={() => setPetKind(kind)}
+                      className={`min-h-11 rounded-xl border px-2 text-xs font-bold ${petKind === kind ? "border-teal-400 bg-teal-950 text-teal-100" : "border-slate-700 bg-slate-950 text-slate-300"}`}>
+                      {kind === "lost" ? "La perdí" : "La encontré"}
+                    </button>)}
+                  </div>
+                )}
                 {selected === "Defensa Civil" && (
                   <div>
                     <label htmlFor="civil-type" className="block text-sm font-bold text-cyan-100">Tipo de situación</label>
@@ -2007,18 +2031,23 @@ export default function Home() {
                 )}
                 <div>
                   <div className="flex items-baseline justify-between gap-2">
-                    <label htmlFor="report-description" className="text-sm font-bold">¿Qué está pasando?</label>
+                    <label htmlFor="report-description" className="text-sm font-bold">{selected === PET_CATEGORY ? "Descripción obligatoria" : "¿Qué está pasando?"}</label>
                     <span className="text-xs text-slate-400 tabular-nums">{description.length}/1000</span>
                   </div>
                   <textarea id="report-description" ref={descriptionRef} value={description} disabled={sending}
                     maxLength={1000} onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Describí brevemente lo que está pasando…"
+                    placeholder={selected === PET_CATEGORY ? "Nombre, especie, pelaje, collar y lugar donde se perdió o encontró…" : "Describí brevemente lo que está pasando…"}
                     className="citizen-report-description mt-1 w-full resize-none rounded-xl border border-slate-700 bg-slate-950 p-2.5 text-base outline-none placeholder:text-slate-500 focus:border-red-500" />
                 </div>
 
+                {selected === PET_CATEGORY && <div>
+                  <label htmlFor="pet-phone" className="text-sm font-bold">Teléfono de contacto (obligatorio)</label>
+                  <input id="pet-phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={40} required value={petPhone} disabled={sending} onChange={e => setPetPhone(e.target.value)} placeholder="Código de área + número" className="mt-1 min-h-11 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 text-base outline-none focus:border-teal-400" />
+                  <p className="mt-1 text-xs text-slate-400">Solo el centro autorizado verá tu teléfono. No lo incluyas en la descripción ni en la foto.</p>
+                </div>}
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-950 p-2.5">
                   <div className="min-w-0">
-                    <p className="text-sm font-bold">📍 Ubicación</p>
+                    <p className="text-sm font-bold">📍 {selected === PET_CATEGORY ? "Tu ubicación actual" : "Ubicación"}</p>
                     <p role="status" className={`mt-0.5 text-xs ${reportLocationStatus === "ready" ? "text-emerald-300" : reportLocationStatus === "error" ? "text-amber-300" : "text-slate-400"}`}>
                       {reportLocationStatus === "loading" ? "Buscando tu ubicación…" : reportLocationStatus === "ready" ? "Ubicación confirmada" : reportLocationStatus === "error" ? "No disponible. Activá el GPS." : "Se confirma al enviar"}
                     </p>
@@ -2031,11 +2060,11 @@ export default function Home() {
                 </div>
 
                 <div>
-                  <p className="text-sm font-bold">Adjuntos <span className="font-normal text-slate-400">(opcionales)</span></p>
+                  <p className="text-sm font-bold">{selected === PET_CATEGORY ? "Foto obligatoria · Video y audio opcionales" : <>Adjuntos <span className="font-normal text-slate-400">(opcionales)</span></>}</p>
                   <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                     <label className={`citizen-evidence-control rounded-xl border text-center font-semibold focus-within:outline focus-within:outline-cyan-400 ${photo ? "border-emerald-500/60 bg-emerald-950/40 text-emerald-200" : "border-slate-700 bg-slate-800"} ${sending ? "opacity-50" : "cursor-pointer"}`}>
                       📷 {photo ? "Foto ✓" : "Foto"}
-                      <input aria-label="Adjuntar foto" type="file" accept="image/*" capture="environment" disabled={sending} className="sr-only" onChange={(e) => { chooseEvidence(e.target.files?.[0], "photo"); e.currentTarget.value = ""; }} />
+                      <input aria-label="Adjuntar foto" type="file" accept="image/*" capture={selected === PET_CATEGORY ? undefined : "environment"} disabled={sending} className="sr-only" onChange={(e) => { chooseEvidence(e.target.files?.[0], "photo"); e.currentTarget.value = ""; }} />
                     </label>
                     <label className={`citizen-evidence-control rounded-xl border text-center font-semibold focus-within:outline focus-within:outline-cyan-400 ${video ? "border-emerald-500/60 bg-emerald-950/40 text-emerald-200" : "border-slate-700 bg-slate-800"} ${sending ? "opacity-50" : "cursor-pointer"}`}>
                       🎥 {video ? "Video ✓" : "Video"}
@@ -2052,7 +2081,7 @@ export default function Home() {
                     {video && <button type="button" disabled={sending} onClick={() => { setVideo(null); setMessage(""); }} className="min-h-11 rounded-lg px-2 text-xs text-slate-300">✕ Quitar video</button>}
                     {audio && <button type="button" disabled={sending || isRecording || recordingBusy} onClick={() => { setAudio(null); setMessage(""); }} className="min-h-11 rounded-lg px-2 text-xs text-slate-300">✕ Quitar audio</button>}
                   </div>}
-                  <p className="mt-1 text-xs leading-snug text-amber-100/85">No te expongas para obtener evidencia. Los adjuntos no son obligatorios.</p>
+                  <p className="mt-1 text-xs leading-snug text-amber-100/85">{selected === PET_CATEGORY ? "Elegí una foto reciente y clara de la mascota. El operador comparará posibles coincidencias." : "No te expongas para obtener evidencia. Los adjuntos no son obligatorios."}</p>
                 </div>
               </div>
             </div>
@@ -2061,7 +2090,7 @@ export default function Home() {
               {message && <div role="alert" className="citizen-report-feedback rounded-lg border border-amber-500/40 bg-amber-950/30 px-2.5 py-2 text-xs font-semibold text-amber-100">{message}</div>}
               <button type="button" onClick={() => void sendReport()} disabled={sending}
                 className="citizen-report-send w-full rounded-xl bg-red-600 font-black text-white shadow-lg shadow-red-950/30 transition active:bg-red-700 disabled:opacity-70">
-                {sending ? sendStep || "ENVIANDO REPORTE…" : "🚨 ENVIAR REPORTE"}
+                {sending ? sendStep || "ENVIANDO REPORTE…" : selected === PET_CATEGORY ? "🐾 ENVIAR REPORTE" : "🚨 ENVIAR REPORTE"}
               </button>
               <p className="text-center text-[11px] leading-tight text-slate-400">Ante peligro inmediato, llamá a emergencias.</p>
             </div>

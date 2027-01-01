@@ -103,6 +103,7 @@ const PRIORIDAD_CATEGORIA: Record<string, number> = {
   "Defensa Civil": 5,
   "Vehículo sospechoso": 6,
   "Persona sospechosa": 7,
+  "Mascotas perdidas": 8,
 };
 
 const CATEGORIES = [
@@ -114,6 +115,7 @@ const CATEGORIES = [
   "Defensa Civil",
   "Vehículo sospechoso",
   "Persona sospechosa",
+  "Mascotas perdidas",
 ];
 
 function displayCategory(category: string) {
@@ -202,6 +204,7 @@ function categoryEmoji(category: string) {
   const values: Record<string, string> = {
     "Delito / Robo": "🚨",
     "Persona sospechosa": "👤",
+    "Mascotas perdidas": "🐾",
     "Vehículo sospechoso": "🚗",
     Accidente: "⚠️",
     Incendio: "🔥",
@@ -261,6 +264,25 @@ const [aiError, setAiError] = useState<string | null>(null);
   const [operationLoading, setOperationLoading] = useState(false);
   const [timeline, setTimeline] = useState<Array<{ id: number | string; actorName: string; action: string; details: string | null; createdAt: string }>>([]);
   const isInstitutional = !currentUser || currentUser.role === "INSTITUTIONAL";
+  const [petMatchCount, setPetMatchCount] = useState(0);
+  useEffect(() => {
+    if (isInstitutional) return;
+    const controller = new AbortController();
+    let pending = false;
+    async function refreshPetCount() {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const response = await fetch("/api/admin/mascotas?summary=1", { cache: "no-store", signal: controller.signal });
+        const data = await response.json();
+        if (!controller.signal.aborted && response.ok && data.success) setPetMatchCount(Number(data.pending) || 0);
+      } catch { /* No interrumpir el monitoreo principal. */ }
+      finally { pending = false; }
+    }
+    void refreshPetCount();
+    const timer = window.setInterval(() => void refreshPetCount(), 15_000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [isInstitutional]);
 
   const [mapFocusTarget, setMapFocusTarget] = useState<{
     latitude: number;
@@ -987,6 +1009,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                 🎯 Seguimientos
               </a>
             )}
+            {!isInstitutional && <a href="/admin/mascotas" className="rounded-2xl border border-teal-500/40 bg-teal-950/30 px-4 py-3 text-sm font-semibold text-teal-100 hover:bg-teal-900/50">🐾 Mascotas {petMatchCount > 0 && <span className="ml-1 rounded-full bg-teal-500 px-2 py-0.5 text-xs font-black text-slate-950" title="Coincidencias pendientes">{petMatchCount}</span>}</a>}
             {!isInstitutional && (
               <a
                 href="/admin/coincidencias"
@@ -1526,6 +1549,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                   <p className="mt-2 leading-6 text-slate-200">{selectedReport.description || "Detalle reservado para personal operativo autorizado."}</p>
                 </div>
 
+                {!isInstitutional && selectedReport.category === "Mascotas perdidas" && <a href={`/admin/mascotas?reporte=${selectedReport.id}`} className="block rounded-xl border border-teal-500/40 bg-teal-950/30 p-3 text-sm font-bold text-teal-100">🐾 Ver contacto y coincidencias de la mascota →</a>}
                 {selectedReport.latitude !== null && selectedReport.longitude !== null && (
                   <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/15 p-4">
                     <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">📍 {isInstitutional ? "Zona general" : "Dirección del reporte"}</p>
@@ -1559,7 +1583,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                   </div>
                 )}
 
-                {selectedReport.imageUrl && (
+                {selectedReport.category !== "Mascotas perdidas" && selectedReport.imageUrl && (
                   <div className="rounded-2xl border border-cyan-500/30 bg-cyan-950/20 p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
@@ -1621,7 +1645,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                   </div>
                 </div>}
 
-                {!isInstitutional && (
+                {!isInstitutional && selectedReport.category !== "Mascotas perdidas" && (
                   <div className="rounded-2xl border border-emerald-500/25 bg-emerald-950/15 p-4">
                     <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">📡 Derivación operativa automática</p>
                     <p className="mt-1 text-xs leading-5 text-slate-400">Los accesos operativos activos de esta jurisdicción reciben el incidente según su tipo de servicio.</p>
@@ -1650,7 +1674,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                   </div>
                 </div>}
 
-{!isInstitutional && <div className="rounded-2xl border border-cyan-500/30 bg-cyan-950/20 p-4">
+{!isInstitutional && selectedReport.category !== "Mascotas perdidas" && <div className="rounded-2xl border border-cyan-500/30 bg-cyan-950/20 p-4">
   <div>
     <p className="text-xs font-bold uppercase tracking-wider text-cyan-300">
       🤖 Análisis IA

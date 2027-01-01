@@ -80,6 +80,7 @@ function eventForStatus(status: string) {
 export async function syncOperationalIncidentFromReport(
   report: ReportLike
 ) {
+  if (report.category === "Mascotas perdidas") return null;
   if (
     !report.province ||
     !report.district
