@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { brandIcon } from "@/lib/brand";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -50,11 +52,9 @@ export default function AdminLoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 text-white">
       <div className="w-full max-w-md rounded-[32px] border border-slate-800 bg-slate-900 p-7 shadow-2xl shadow-black/30 sm:p-9">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-red-500 text-3xl shadow-lg shadow-red-950/40">
-          🚨
-        </div>
+        <Image src={brandIcon("monitor", 192)} width={72} height={72} alt="" className="mx-auto rounded-2xl border border-cyan-400/30 shadow-lg shadow-cyan-950/40" />
 
-        <p className="mt-6 text-center text-[11px] font-bold uppercase tracking-[0.22em] text-red-400">
+        <p className="mt-6 text-center text-[11px] font-bold uppercase tracking-[0.22em] text-cyan-300">
           Centro de monitoreo
         </p>
 

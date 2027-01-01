@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { BRAND_NAME, brandManifestIcons } from "@/lib/brand";
 import { localidadesArgentina } from "@/app/data/localidadesArgentina";
 
 export function installationLocality(id: string) {
@@ -6,18 +7,18 @@ export function installationLocality(id: string) {
 }
 
 export function installationName(name: string) {
-  return name === "Comandante Nicanor Otamendi" ? "Otamendi" : name;
+  return name === "Comandante Nicanor Otamendi" ? BRAND_NAME : `${BRAND_NAME} · ${name}`;
 }
 
 export function localManifest(id: string): MetadataRoute.Manifest | null {
   const locality = installationLocality(id);
   if (!locality) return null;
-  const name = `Alerta ${installationName(locality.nombre)}`;
+  const name = installationName(locality.nombre);
   const base = `/instalar/${id}`;
   return {
     id: base,
     name,
-    short_name: name,
+    short_name: BRAND_NAME,
     description: `${name} · Red comunitaria Alerta OTAM`,
     start_url: `${base}?abrir=1`,
     scope: "/",
@@ -26,11 +27,6 @@ export function localManifest(id: string): MetadataRoute.Manifest | null {
     theme_color: "#ef4444",
     orientation: "portrait",
     lang: "es-AR",
-    icons: [192, 512].map((size) => ({
-      src: `${base}/icono?size=${size}`,
-      sizes: `${size}x${size}`,
-      type: "image/png",
-      purpose: "any" as const,
-    })),
+    icons: brandManifestIcons("siren"),
   };
 }

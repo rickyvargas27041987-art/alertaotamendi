@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
+import Image from "next/image";
+import { brandIcon } from "@/lib/brand";
 
 declare global {
   interface Window {
@@ -1579,7 +1581,7 @@ export default function Home() {
             className="flex items-center gap-2 text-left"
             aria-label="Volver al inicio"
           >
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-red-500 text-2xl shadow-lg shadow-red-950/40">🚨</div>
+            <Image src={brandIcon("siren", 192)} width={44} height={44} alt="" className="shrink-0 rounded-xl shadow-lg shadow-red-950/40" />
             <div>
               <h1 className="text-xl font-black tracking-tight">ALERTA OTAM</h1>
               <p className="text-xs text-slate-500">Comunidad conectada</p>

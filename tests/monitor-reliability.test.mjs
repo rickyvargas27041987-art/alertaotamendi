@@ -70,5 +70,6 @@ test("renovación solo si la sesión sigue válida y la cuenta habilitada, sin c
   assert.match(code, /expiresAt: \{ gt: now \}/);
   assert.match(code, /RENEW_BEFORE_MS = SESSION_MS \/ 2/);
   assert.match(source("app/api/admin/me/route.ts"), /getMonitorActor\(true\)/);
-  assert.match(source("app/admin/layout.tsx"), /5 \* 60 \* 1000/);
+  assert.match(source("app/admin/layout.tsx"), /<MonitorSession>\{children\}<\/MonitorSession>/);
+  assert.match(source("app/components/MonitorSession.tsx"), /5 \* 60 \* 1000/);
 });

@@ -192,7 +192,7 @@ export async function syncOperationalIncidentFromReport(
                 incidentId:
                   created.id,
                 actorName:
-                  "Alerta Otamendi",
+                  "Alerta OTAM",
                 actorRole:
                   "SYSTEM",
                 type:
@@ -299,7 +299,7 @@ export async function syncOperationalIncidentFromReport(
               incidentId:
                 updated.id,
               actorName:
-                "Alerta Otamendi",
+                "Alerta OTAM",
               actorRole:
                 "SYSTEM",
               type:

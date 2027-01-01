@@ -1,11 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { brandMetadataIcons } from "@/lib/brand";
 
 export const metadata: Metadata = {
   title: "Alerta OTAM | Alertas y monitoreo inteligente para toda Argentina",
   description: "Plataforma nacional de alertas comunitarias con software de monitoreo para municipios, policía, bomberos y Defensa Civil, con estadísticas, análisis y alertas asistidas por IA.",
   applicationName: "Alerta OTAM",
   manifest: "/manifest.webmanifest",
+  icons: brandMetadataIcons("siren"),
   appleWebApp: {
     capable: true,
     title: "Alerta OTAM",

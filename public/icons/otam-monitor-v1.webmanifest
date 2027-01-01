@@ -1,0 +1,38 @@
+{
+  "id": "/",
+  "name": "Alerta OTAM · Centro de Monitoreo",
+  "short_name": "Alerta OTAM",
+  "description": "Centro de Monitoreo Alerta OTAM",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#020617",
+  "lang": "es-AR",
+  "icons": [
+    {
+      "src": "/icons/otam-monitor-v1-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/otam-monitor-v1-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/otam-monitor-v1-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/otam-monitor-v1-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

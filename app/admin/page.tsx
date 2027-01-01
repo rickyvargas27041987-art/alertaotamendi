@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import Image from "next/image";
+import { brandIcon } from "@/lib/brand";
 import { connectionStatus, needsReview, reconcileAlerts, reportPriority } from "@/lib/monitorReliability.mjs";
 import PersonPatternAlerts from "../components/PersonPatternAlerts";
 import OperationalStatistics from "../components/OperationalStatistics";
@@ -917,11 +919,9 @@ const [aiError, setAiError] = useState<string | null>(null);
         <header className="monitor-header rounded-2xl border border-slate-800 bg-slate-900/75">
           <div className="monitor-header-top">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-red-500 text-xl shadow-lg shadow-red-950/40">
-              🚨
-            </div>
+            <Image src={brandIcon("monitor", 192)} width={40} height={40} alt="" className="shrink-0 rounded-xl border border-cyan-400/30" />
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-red-400">
+              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-cyan-300">
                 Centro de monitoreo
               </p>
               <h1 className="text-lg font-black tracking-tight">
