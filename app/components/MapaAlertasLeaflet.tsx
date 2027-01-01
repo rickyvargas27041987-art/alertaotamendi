@@ -112,6 +112,7 @@ type Props = {
   onOpenHistory?: () => void;
   hotZoneMode?: boolean;
   privacyMode?: boolean;
+  compactControls?: boolean;
 };
 
 type JurisdictionBoundary = {
@@ -1198,6 +1199,24 @@ function PublicViewport({
   return null;
 }
 
+function CompactMapResize() {
+  const map = useMap();
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => map.invalidateSize({ pan: false, debounceMoveend: true }));
+    });
+    observer.observe(map.getContainer());
+    return () => {
+      observer.disconnect();
+      window.cancelAnimationFrame(frame);
+    };
+  }, [map]);
+  return null;
+}
+
 /* =========================================================
    COMPONENTE PRINCIPAL
 ========================================================= */
@@ -1213,6 +1232,7 @@ export default function MapaAlertasLeaflet({
   onOpenHistory,
   hotZoneMode = false,
   privacyMode = false,
+  compactControls = false,
 }: Props) {
   const [
     filtro,
@@ -3165,7 +3185,9 @@ export default function MapaAlertasLeaflet({
         className={
           kioskMode
             ? "h-full w-full bg-slate-950"
-            : "rounded-3xl border border-slate-800 bg-slate-900/70 p-3 shadow-2xl shadow-black/10"
+            : compactControls
+              ? "monitor-map-body"
+              : "rounded-3xl border border-slate-800 bg-slate-900/70 p-3 shadow-2xl shadow-black/10"
         }
       >
 
@@ -3213,18 +3235,18 @@ export default function MapaAlertasLeaflet({
 
         {mode === "admin" &&
           !kioskMode && (
-            <div className="mb-3 rounded-2xl border border-slate-800 bg-slate-950 px-3 py-3">
+            <div className={compactControls ? "monitor-locality rounded-xl border border-slate-800 bg-slate-950" : "mb-3 rounded-2xl border border-slate-800 bg-slate-950 px-3 py-3"}>
 
-              <div className="mb-2 flex items-center justify-between gap-3">
+              <div className={compactControls ? "monitor-locality-actions" : "mb-2 flex items-center justify-between gap-3"}>
 
                 <div>
                   <p className="text-xs font-black text-white">
                     📍 Buscar localidad
                   </p>
 
-                  <p className="mt-1 text-[10px] text-slate-500">
+                  {!compactControls && <p className="mt-1 text-[10px] text-slate-500">
                     Solo modifica la vista del Centro de Monitoreo.
-                  </p>
+                  </p>}
                 </div>
 
                 <button
@@ -3516,9 +3538,18 @@ export default function MapaAlertasLeaflet({
         {/* FILTROS */}
 
         {!kioskMode && (
-          <div className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+          <div className={compactControls ? "monitor-map-filters" : "mb-3 flex items-center gap-2 overflow-x-auto pb-1 text-xs"}>
 
-            {FILTROS.map(
+            {compactControls ? (
+              <select
+                aria-label="Categoría visible en el mapa"
+                value={filtro}
+                onChange={(event) => setFiltro(event.target.value)}
+                className="min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200"
+              >
+                {FILTROS.map((item) => <option key={item.value} value={item.value}>{item.label === "Todos" ? "Todas las categorías" : item.label}</option>)}
+              </select>
+            ) : FILTROS.map(
               (item) => (
                 <button
                   key={
@@ -3607,6 +3638,7 @@ export default function MapaAlertasLeaflet({
             scrollWheelZoom
           >
 
+            {compactControls && <CompactMapResize />}
             <TileLayer
               attribution="&copy; OpenStreetMap contributors"
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

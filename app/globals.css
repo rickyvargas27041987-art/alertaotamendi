@@ -42,3 +42,139 @@ body {
 .scrollbar-none {
   scrollbar-width: none;
 }
+
+/* Escritorio de operador. No afecta el mapa público ni la pantalla de proyección. */
+.monitor-desk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.monitor-header { padding: 7px 10px; }
+.monitor-header-top,
+.monitor-header-actions,
+.monitor-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.monitor-header-top { justify-content: space-between; }
+.monitor-header-top > div:first-child { flex-shrink: 0; }
+.monitor-header-actions { justify-content: flex-end; }
+.monitor-header-actions > button,
+.monitor-tools > button,
+.monitor-tools > a {
+  padding: 7px 10px;
+  font-size: 12px;
+  line-height: 1.25;
+  border-radius: 9px;
+}
+.monitor-tools {
+  border-top: 1px solid #243044;
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.monitor-tools > button:last-child { margin-left: auto; }
+.monitor-summary { display: flex; flex-wrap: wrap; gap: 6px; }
+.monitor-metric {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-width: 1px;
+  border-radius: 10px;
+  padding: 5px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.monitor-metric strong { font-size: 19px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.monitor-sync {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 2px 6px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.monitor-workspace { display: grid; gap: 8px; min-width: 0; }
+.monitor-map { display: flex; flex-direction: column; padding: 8px; gap: 6px; min-height: 0; }
+.monitor-map-heading { flex-shrink: 0; }
+.monitor-map-heading > select { padding: 4px 9px; font-size: 12px; }
+.monitor-map-body { display: flex; flex-direction: column; min-height: 0; gap: 6px; flex: 1; }
+.monitor-locality { padding: 6px; flex-shrink: 0; }
+.monitor-locality-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+}
+.monitor-locality-actions > div { margin-right: auto; }
+.monitor-locality-actions > button,
+.monitor-locality select { padding: 5px 7px; border-radius: 8px; }
+.monitor-locality > p { margin-top: 4px; }
+.monitor-map-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; flex-shrink: 0; font-size: 12px; }
+.monitor-map-filters > div { padding-left: 0; gap: 5px; }
+.monitor-map-filters > div > span,
+.monitor-map-filters > div > button { padding: 4px 8px; }
+.monitor-map-tiles { height: 340px; min-height: 0; }
+.monitor-side { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 7px; gap: 7px; }
+.monitor-tabs { display: flex; flex-wrap: wrap; gap: 4px; flex-shrink: 0; }
+.monitor-tabs > button {
+  flex: 1 1 auto;
+  padding: 7px 5px;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  background: #0b1223;
+  color: #cbd5e1;
+  font-size: 12px;
+  line-height: 1.2;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.monitor-tabs > button:hover { background: #1e293b; }
+.monitor-tabs > button[aria-pressed=true] { background: #123441; border-color: #22d3ee; color: #e0faff; }
+.monitor-tabs > button > span { font-size: 11px; color: #94a3b8; }
+.monitor-side-scroll,
+.monitor-report-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #475569 #0f172a;
+  padding-right: 3px;
+}
+.monitor-side-scroll { max-height: 480px; flex: 1; }
+.monitor-report-panel { display: flex; flex-direction: column; flex: 1; gap: 7px; min-height: 0; min-width: 0; }
+.monitor-report-controls { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.monitor-report-totals { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.monitor-report-filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 5px; }
+.monitor-report-filters > * { min-width: 0; }
+.monitor-report-filters > input { grid-column: 1 / -1; }
+
+.monitor-unassigned { flex-shrink: 0; }
+.monitor-report-list { max-height: 440px; flex: 1; }
+.monitor-desk button:focus-visible,
+.monitor-desk a:focus-visible,
+.monitor-desk select:focus-visible,
+.monitor-desk input:focus-visible { outline: 2px solid #67e8f9; outline-offset: 2px; }
+
+@media (min-width: 1000px) and (min-height: 560px) {
+  .monitor-desk { height: 100dvh; min-height: 0; }
+  .monitor-header, .monitor-summary { flex-shrink: 0; }
+  .monitor-workspace {
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(350px, 34%);
+  }
+  .monitor-workspace-expanded { grid-template-columns: minmax(0, 1fr) minmax(310px, 26%); }
+  .monitor-map-tiles { flex: 1; height: auto; min-height: 130px; }
+  .monitor-side-scroll, .monitor-report-list { max-height: none; }
+  .monitor-map > div:not(.monitor-map-heading):not(.monitor-map-body) { min-height: 0; }
+}
+@media (max-width: 999px), (max-height: 559px) {
+  .monitor-header-actions { justify-content: flex-start; }
+  .monitor-tools > button:last-child { margin-left: 0; }
+}

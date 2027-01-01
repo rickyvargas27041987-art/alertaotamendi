@@ -36,6 +36,7 @@ type Props = {
   onOpenHistory?: () => void;
   hotZoneMode?: boolean;
   privacyMode?: boolean;
+  compactControls?: boolean;
 };
 
 /*

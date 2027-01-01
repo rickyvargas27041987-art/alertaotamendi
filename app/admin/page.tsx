@@ -271,6 +271,7 @@ const [aiError, setAiError] = useState<string | null>(null);
   const [historyTo, setHistoryTo] = useState("");
   const [emergencyMode, setEmergencyMode] = useState(false);
   const [operationalView, setOperationalView] = useState(false);
+  const [deskPanel, setDeskPanel] = useState<"priority" | "reports" | "vehicles" | "users">("priority");
   const [operationLoading, setOperationLoading] = useState(false);
   const [timeline, setTimeline] = useState<Array<{ id: number | string; actorName: string; action: string; details: string | null; createdAt: string }>>([]);
   const isInstitutional = currentUser?.role === "INSTITUTIONAL";
@@ -684,6 +685,22 @@ const [aiError, setAiError] = useState<string | null>(null);
     }, 80);
   }
 
+  function showDeskReports() {
+    setDeskPanel("reports");
+    window.setTimeout(() => {
+      document.getElementById("alert-list")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 30);
+  }
+
+  function resetDeskReportFilters() {
+    setSearch("");
+    setStatusFilter("todos");
+    setCategoryFilter("todas");
+    setOnlyUnreviewed(false);
+    setOnlyUnassignedJurisdiction(false);
+    setListLimit(12);
+  }
+
   const totals = useMemo(() => {
     return {
       total: reports.length,
@@ -877,23 +894,24 @@ const [aiError, setAiError] = useState<string | null>(null);
         </div>
       )}
 
-      <div className="mx-auto w-full max-w-[1920px] px-3 py-3 sm:px-4 lg:px-5">
-        <header className="mb-3 flex flex-col gap-3 rounded-3xl border border-slate-800 bg-slate-900/70 p-3 shadow-xl shadow-black/10 md:flex-row md:items-center md:justify-between">
+      <div className="monitor-desk mx-auto w-full max-w-[1920px]">
+        <header className="monitor-header rounded-2xl border border-slate-800 bg-slate-900/75">
+          <div className="monitor-header-top">
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500 text-2xl shadow-lg shadow-red-950/40">
+            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-red-500 text-xl shadow-lg shadow-red-950/40">
               🚨
             </div>
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-red-400">
+              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-red-400">
                 Centro de monitoreo
               </p>
-              <h1 className="text-2xl font-black tracking-tight sm:text-3xl">
+              <h1 className="text-lg font-black tracking-tight">
                 ALERTA OTAMENDI
               </h1>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+            <div className="monitor-header-actions">
              <WeatherAlertsPanel
               monitorZones={
               currentUser?.zones ?? []
@@ -902,19 +920,19 @@ const [aiError, setAiError] = useState<string | null>(null);
             <button
               onClick={() => setOperationalView((value) => !value)}
               className={`rounded-2xl border px-4 py-3 text-sm font-black transition ${operationalView ? "border-cyan-300 bg-cyan-600 text-white shadow-lg shadow-cyan-950/40" : "border-cyan-500/40 bg-cyan-950/30 text-cyan-100 hover:bg-cyan-900/50"}`}
-              title="Amplía el mapa y compacta los paneles para trabajo operativo"
+              title="Amplía el mapa manteniendo los paneles de operación disponibles"
             >
-              {operationalView ? "🖥️ VISTA OPERATIVA" : "🖥️ Modo operativo"}
+              {operationalView ? "🖥️ Vista ampliada" : "🖥️ Ampliar mapa"}
             </button>
             <button
               onClick={() => setEmergencyMode((value) => !value)}
               className={`rounded-2xl border px-4 py-3 text-sm font-black transition ${emergencyMode ? "border-red-300 bg-red-600 text-white shadow-lg shadow-red-950/40 animate-pulse" : "border-red-500/40 bg-red-950/30 text-red-200 hover:bg-red-900/50"}`}
               title="Oculta temporalmente lo no urgente para concentrar la operación"
             >
-              {emergencyMode ? "🚨 MODO EMERGENCIA ACTIVO" : "🚨 Modo emergencia"}
+              {emergencyMode ? "🚨 Emergencia ACTIVA" : "🚨 Modo emergencia"}
             </button>
-            <div className="rounded-2xl border border-slate-700 bg-slate-950 px-4 py-2 text-right">
-              <p className="text-lg font-black tabular-nums">
+            <div className="rounded-2xl border border-slate-700 bg-slate-950 px-2 py-1 text-right">
+              <p className="text-sm font-black tabular-nums">
                 {now.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
               </p>
               <p className="text-[11px] text-slate-500">
@@ -928,6 +946,9 @@ const [aiError, setAiError] = useState<string | null>(null);
             >
               ↻ Sincronizar
             </button>
+            </div>
+          </div>
+          <nav aria-label="Herramientas del centro" className="monitor-tools">
             <a
               href="/admin/mapa-grande"
               target="_blank"
@@ -967,77 +988,33 @@ const [aiError, setAiError] = useState<string | null>(null);
               onClick={handleLogout}
               className="rounded-2xl bg-red-600 px-4 py-3 text-sm font-semibold hover:bg-red-500"
             >
-              Cerrar sesión
+              Salir
             </button>
-          </div>
+          </nav>
         </header>
 
-        <section className={`mb-3 grid items-start gap-3 ${operationalView ? "xl:grid-cols-[minmax(0,1fr)_250px]" : "xl:grid-cols-[175px_minmax(0,1fr)_260px]"}`}>
-          <aside className={`${operationalView ? "hidden" : "block"} min-w-0 space-y-2`}>
-            <div className="rounded-3xl border border-red-500/30 bg-red-950/35 p-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-red-300">Críticas</p>
-                  <p className="mt-1 text-4xl font-black">{totals.critical}</p>
-                </div>
-                <span className="text-2xl">🔴</span>
-              </div>
-              <p className="mt-2 text-xs text-red-200/70">Emergencias y hurto/robo activos</p>
-              {alertasCriticasPendientes.length > 0 && (
-                <button
-                  onClick={() => {
-                    setOnlyUnreviewed(true);
-                    window.setTimeout(() => document.getElementById("alert-list")?.scrollIntoView({ behavior: "smooth" }), 30);
-                  }}
-                  className="mt-3 w-full rounded-xl bg-red-600 px-3 py-2 text-sm font-bold hover:bg-red-500"
-                >
-                  {alertasCriticasPendientes.length} sin revisar
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-1">
-              <div className="rounded-3xl border border-orange-500/25 bg-orange-950/25 p-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold uppercase text-orange-300">Altas</p>
-                  <span>🟠</span>
-                </div>
-                <p className="mt-1 text-3xl font-black">{totals.high}</p>
-                <p className="mt-1 text-xs text-slate-500">Accidentes e incendios</p>
-              </div>
-              <div className="rounded-3xl border border-yellow-500/25 bg-yellow-950/20 p-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-bold uppercase text-yellow-300">Normales</p>
-                  <span>🟡</span>
-                </div>
-                <p className="mt-1 text-3xl font-black">{totals.normal}</p>
-                <p className="mt-1 text-xs text-slate-500">Personas y vehículos</p>
-              </div>
-            </div>
-
-            <div className="rounded-3xl border border-slate-800 bg-slate-900 p-3 text-[11px] text-slate-400">
-              <div className="flex items-center justify-between gap-2">
-                <span>Sistema</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400" /> EN LÍNEA
-                </span>
-              </div>
-              <div className="mt-3 border-t border-slate-800 pt-3">
-                Última sincronización: {lastUpdated ? lastUpdated.toLocaleTimeString("es-AR") : "—"}
-              </div>
-              <div className="mt-1">Actualización automática: 3 s</div>
-            </div>
-
-            {currentUser?.role === "ADMIN" && <AppUserStatistics compact />}
-          </aside>
-
-          <div ref={mapSectionRef} className="min-w-0 scroll-mt-4">
-            <div className="mb-2 flex flex-wrap items-end justify-between gap-2 px-1">
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-slate-500">Vista principal</p>
-                <h2 className="text-xl font-black">🗺️ Mapa operativo</h2>
-              </div>
+        <section aria-label="Resumen operativo" className="monitor-summary">
+          <div className="monitor-metric border-red-500/40 bg-red-950/35 text-red-200" title="Emergencias y hurto/robo activos">
+            <span>🔴 Críticas</span><strong>{totals.critical}</strong>
+            {alertasCriticasPendientes.length > 0 && (
+              <button onClick={() => { resetDeskReportFilters(); setOnlyUnreviewed(true); showDeskReports(); }} className="rounded-lg bg-red-600 px-2 py-1 text-white font-bold">{alertasCriticasPendientes.length} sin revisar</button>
+            )}
+          </div>
+          <div className="monitor-metric border-orange-500/30 bg-orange-950/25 text-orange-200" title="Accidentes e incendios activos"><span>🟠 Altas</span><strong>{totals.high}</strong></div>
+          <div className="monitor-metric border-yellow-500/30 bg-yellow-950/20 text-yellow-200" title="Alertas normales activas"><span>🟡 Normales</span><strong>{totals.normal}</strong></div>
+          <button onClick={() => { resetDeskReportFilters(); setStatusFilter("pendiente"); showDeskReports(); }} className="monitor-metric border-slate-700 bg-slate-900 text-orange-200 hover:bg-slate-800"><span>Pendientes</span><strong>{totals.pending}</strong></button>
+          <button onClick={() => { resetDeskReportFilters(); setStatusFilter("en_analisis"); showDeskReports(); }} className="monitor-metric border-slate-700 bg-slate-900 text-blue-200 hover:bg-slate-800"><span>En análisis</span><strong>{totals.inAnalysis}</strong></button>
+          {currentUser?.role === "ADMIN" && totals.unassignedJurisdiction > 0 && (
+            <button onClick={() => { resetDeskReportFilters(); setOnlyUnassignedJurisdiction(!onlyUnassignedJurisdiction); showDeskReports(); }} aria-pressed={onlyUnassignedJurisdiction} className={`monitor-metric border-amber-500/40 text-amber-100 ${onlyUnassignedJurisdiction ? "bg-amber-800" : "bg-amber-950/35 hover:bg-amber-950/60"}`} title="Revisar alertas sin jurisdicción"><span>⚠ Sin jurisdicción</span><strong>{totals.unassignedJurisdiction}</strong></button>
+          )}
+          <div className="monitor-sync" title="Actualización automática: 3 segundos"><span className="text-emerald-400 font-semibold">● EN LÍNEA</span><span className="text-slate-400">{lastUpdated ? lastUpdated.toLocaleTimeString("es-AR") : "—"}</span></div>
+        </section>
+        <div className={`monitor-workspace ${operationalView ? "monitor-workspace-expanded" : ""}`}>
+          <div ref={mapSectionRef} className="monitor-map min-w-0 rounded-2xl border border-slate-800 bg-slate-900/60">
+            <div className="monitor-map-heading flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-black">🗺️ Mapa operativo</h2>
               <select
+                aria-label="Período visible en el mapa"
                 value={mapPeriod}
                 onChange={(e) => setMapPeriod(e.target.value)}
                 className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-semibold outline-none"
@@ -1053,28 +1030,12 @@ const [aiError, setAiError] = useState<string | null>(null);
               </select>
             </div>
 
-            {operationalView && (
-              <div className="mb-2 grid grid-cols-3 gap-2">
-                <div className="rounded-xl border border-red-500/30 bg-red-950/30 px-3 py-2">
-                  <p className="text-xs font-bold uppercase text-red-300">Críticas</p>
-                  <p className="text-xl font-black">{totals.critical}</p>
-                </div>
-                <div className="rounded-xl border border-orange-500/25 bg-orange-950/25 px-3 py-2">
-                  <p className="text-xs font-bold uppercase text-orange-300">Altas</p>
-                  <p className="text-xl font-black">{totals.high}</p>
-                </div>
-                <div className="rounded-xl border border-yellow-500/25 bg-yellow-950/20 px-3 py-2">
-                  <p className="text-xs font-bold uppercase text-yellow-300">Normales</p>
-                  <p className="text-xl font-black">{totals.normal}</p>
-                </div>
-              </div>
-            )}
-
             <MapaAlertas
               reports={mapReports}
               mode="admin"
               onSelectReport={(report) => openReport(report as Report)}
-              heightClassName={operationalView ? "h-[calc(100vh-190px)] min-h-[560px] max-h-[820px]" : "h-[calc(100vh-220px)] min-h-[500px] max-h-[700px]"}
+              heightClassName="monitor-map-tiles"
+              compactControls
               focusTarget={mapFocusTarget}
               monitorZones={currentUser?.zones ?? []}
               onOpenHistory={() => { setHistoryOpen(true); setHistoryTab("historial"); }}
@@ -1082,15 +1043,21 @@ const [aiError, setAiError] = useState<string | null>(null);
             />
           </div>
 
-          <aside className="min-w-0 space-y-3">
-          
-            <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-3">
-              <div className="mb-3 flex items-center justify-between gap-2">
+          <aside className="monitor-side rounded-2xl border border-slate-800 bg-slate-900/60" aria-label="Panel de operaciones">
+            <div className="monitor-tabs" aria-label="Vistas de operaciones">
+              <button type="button" aria-pressed={deskPanel === "priority"} onClick={() => setDeskPanel("priority")}>Prioridad <span>{attentionReports.length}</span></button>
+              <button type="button" aria-pressed={deskPanel === "reports"} onClick={() => setDeskPanel("reports")}>Reportes <span>{totals.total}</span></button>
+              {!isInstitutional && <button type="button" aria-pressed={deskPanel === "vehicles"} onClick={() => setDeskPanel("vehicles")}>Vehículos <span>{vehicleWatches.length}</span></button>}
+              {currentUser?.role === "ADMIN" && <button type="button" aria-pressed={deskPanel === "users"} onClick={() => setDeskPanel("users")} title="Altas y ubicación de usuarios de la app">App</button>}
+            </div>
+            {deskPanel === "priority" && (
+              <div className="monitor-side-scroll">
+            <div className="monitor-priority">
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-red-400">Atención</p>
-                  <h2 className="text-base font-black leading-5">Prioridad inmediata</h2>
+                  <h2 className="text-sm font-black leading-5">Prioridad inmediata</h2>
                 </div>
-                <span className="rounded-full bg-slate-950 px-2 py-1 text-xs text-slate-400">Top 5</span>
+                <button onClick={() => { resetDeskReportFilters(); showDeskReports(); }} className="rounded-lg border border-slate-700 px-2 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800">Ver todos →</button>
               </div>
 
               <div className="space-y-2">
@@ -1104,14 +1071,14 @@ const [aiError, setAiError] = useState<string | null>(null);
                   <button
                     key={report.id}
                     onClick={() => openReport(report)}
-                    className="w-full rounded-2xl border border-slate-800 bg-slate-950 p-3 text-left transition hover:border-slate-600 hover:bg-slate-900"
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950 p-2.5 text-left transition hover:border-slate-600 hover:bg-slate-900"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-sm font-bold leading-5 break-words">
                           {categoryEmoji(report.category)} {displayCategory(report.category)}
                         </p>
-                        <p className="mt-1 text-xs text-slate-500">
+                        <p className="text-xs text-slate-400">
                           #{report.id} · {relativeTime(report.createdAt)}
                         </p>
                       </div>
@@ -1120,7 +1087,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                       </span>
                     </div>
 
-                    <p className="mt-2 line-clamp-2 text-xs leading-5 text-slate-400">
+                    <p className="mt-1 line-clamp-2 text-xs leading-4 text-slate-400">
                       {report.description || "Información general disponible en la vista institucional."}
                     </p>
 
@@ -1134,7 +1101,11 @@ const [aiError, setAiError] = useState<string | null>(null);
               </div>
             </div>
 
-            {!isInstitutional && <div className="rounded-3xl border border-cyan-500/25 bg-cyan-950/10 p-3">
+              </div>
+            )}
+            {deskPanel === "vehicles" && !isInstitutional && (
+              <div className="monitor-side-scroll">
+                <div className="monitor-vehicles">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-[0.16em] text-cyan-300">
@@ -1165,7 +1136,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                   </p>
                 </div>
               ) : (
-                <div className="max-h-[290px] space-y-2 overflow-y-auto pr-1">
+                <div className="space-y-2">
                   {vehicleWatches.map((vehicle) => (
                     <div
                       key={vehicle.id}
@@ -1266,94 +1237,43 @@ const [aiError, setAiError] = useState<string | null>(null);
                   ))}
                 </div>
               )}
-            </div>}
-
-          </aside>
-        </section>
-
-        {!operationalView && attentionReports.length > 0 && (
-          <section className="mb-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-3">
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Acceso rápido</p>
-                <h3 className="text-sm font-black">🚨 Reportes activos recientes</h3>
+            </div>
               </div>
-              <button
-                onClick={() => document.getElementById("alert-list")?.scrollIntoView({ behavior: "smooth" })}
-                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-800"
-              >
-                Ver todos
-              </button>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              {attentionReports.slice(0, 4).map((report) => (
-                <button
-                  key={`quick-${report.id}`}
-                  onClick={() => openReport(report)}
-                  className="rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-left transition hover:border-slate-600 hover:bg-slate-900"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="truncate text-xs font-black">{categoryEmoji(report.category)} {displayCategory(report.category)}</p>
-                    <span className="shrink-0 text-xs text-slate-500">#{report.id}</span>
-                  </div>
-                  <p className="mt-1 truncate text-xs text-slate-500">{relativeTime(report.createdAt)} · {statusLabel(report.status)}</p>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {currentUser?.role === "ADMIN" && totals.unassignedJurisdiction > 0 && (
-          <button
-            onClick={() => {
-              setOnlyUnassignedJurisdiction((value) => !value);
-              setOnlyUnreviewed(false);
-              window.setTimeout(() => document.getElementById("alert-list")?.scrollIntoView({ behavior: "smooth" }), 30);
-            }}
-            className="mb-3 w-full rounded-2xl border border-amber-500/40 bg-amber-950/30 p-4 text-left text-amber-100 hover:bg-amber-950/50"
-          >
-            <span className="font-black">⚠️ {totals.unassignedJurisdiction} alerta(s) sin jurisdicción</span>
-            <span className="ml-2 text-sm text-amber-200/70">{onlyUnassignedJurisdiction ? "Mostrar todas" : "Revisar ahora"}</span>
-          </button>
-        )}
-
-        {!operationalView && <section className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-5">
-          {[
-            ["Total", totals.total, "text-white"],
-            ["Pendientes", totals.pending, "text-orange-300"],
-            ["En análisis", totals.inAnalysis, "text-blue-300"],
-            ["Verificadas", totals.verified, "text-violet-300"],
-            ["Resueltas", totals.resolved, "text-emerald-300"],
-          ].map(([label, value, color]) => (
-            <div key={String(label)} className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
-              <p className="text-xs text-slate-500">{label}</p>
-              <p className={`mt-1 text-3xl font-black ${color}`}>{value}</p>
-            </div>
-          ))}
-        </section>}
-
-        <section id="alert-list" className="scroll-mt-4 rounded-3xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            )}
+            {deskPanel === "users" && currentUser?.role === "ADMIN" && (
+              <div className="monitor-side-scroll"><AppUserStatistics /></div>
+            )}
+            {deskPanel === "reports" && (
+        <section id="alert-list" className="monitor-report-panel">
+          <div className="monitor-report-controls">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-slate-500">Gestión</p>
-              <h2 className="text-xl font-black">📋 Alertas y seguimiento</h2>
-              <p className="mt-1 text-sm text-slate-400">{isInstitutional ? "Consultá la actividad agregada y en tiempo real de la jurisdicción." : "Buscá, filtrá y actualizá el estado de cada reporte."}</p>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-black">Alertas y seguimiento</h2>
+                <span className="text-xs text-slate-400">{filteredReports.length} resultados</span>
+              </div>
+              <div className="monitor-report-totals text-[11px] text-slate-400">
+                <span>Total <b className="text-white">{totals.total}</b></span>
+                <span>Verificadas <b className="text-violet-300">{totals.verified}</b></span>
+                <span>Resueltas <b className="text-emerald-300">{totals.resolved}</b></span>
+              </div>
             </div>
 
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="monitor-report-filters">
               <input
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
                   setListLimit(12);
                 }}
-                placeholder={isInstitutional ? "Buscar N° o categoría" : "Buscar N° de reporte, tipo o texto"}
-                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm outline-none focus:border-slate-500"
+                aria-label="Buscar reportes"
+                placeholder={isInstitutional ? "Buscar N° o categoría" : "Buscar N°, tipo o texto"}
+                className="rounded-xl border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs outline-none focus:border-slate-500"
               />
               <select
+                aria-label="Estado del reporte"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                className="rounded-xl border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs"
               >
                 <option value="todos">Todos los estados</option>
                 <option value="pendiente">Pendientes</option>
@@ -1363,9 +1283,10 @@ const [aiError, setAiError] = useState<string | null>(null);
                 <option value="descartada">Descartadas</option>
               </select>
               <select
+                aria-label="Categoría del reporte"
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                className="rounded-xl border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs"
               >
                 {CATEGORIES.map((category) => (
                   <option key={category} value={category}>
@@ -1374,8 +1295,8 @@ const [aiError, setAiError] = useState<string | null>(null);
                 ))}
               </select>
               <button
-                onClick={() => setOnlyUnreviewed((value) => !value)}
-                className={`rounded-xl border px-3 py-2 text-sm font-semibold ${
+                onClick={() => { setOnlyUnreviewed((value) => !value); setOnlyUnassignedJurisdiction(false); setListLimit(12); }}
+                className={`rounded-xl border px-2 py-1.5 text-xs font-semibold ${
                   onlyUnreviewed
                     ? "border-red-500 bg-red-600 text-white"
                     : "border-slate-700 bg-slate-950 text-slate-300"
@@ -1383,16 +1304,20 @@ const [aiError, setAiError] = useState<string | null>(null);
               >
                 {onlyUnreviewed ? "✓ Sin revisar" : "Solo sin revisar"}
               </button>
+              <button onClick={resetDeskReportFilters} className="rounded-xl border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-800">Limpiar filtros</button>
             </div>
           </div>
 
+          {onlyUnassignedJurisdiction && (
+            <button onClick={() => setOnlyUnassignedJurisdiction(false)} className="monitor-unassigned rounded-lg border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-xs text-amber-200 text-left">⚠ Sin jurisdicción · Quitar filtro ✕</button>
+          )}
           {loading ? (
-            <div className="mt-5 rounded-2xl bg-slate-950 p-8 text-center text-slate-400">Cargando alertas…</div>
+            <div className="mt-2 rounded-xl bg-slate-950 p-4 text-center text-slate-400">Cargando alertas…</div>
           ) : (
-            <div className="mt-5 space-y-3">
+            <div className="monitor-report-list space-y-2">
               {filteredReports.slice(0, listLimit).map((report) => (
-                <article key={report.id} className={`rounded-2xl border bg-slate-950 p-4 transition ${alertAgeClass(report)}`}>
-                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <article key={report.id} className={`rounded-xl border bg-slate-950 p-2.5 transition ${alertAgeClass(report)}`}>
+                  <div className="flex flex-col gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="rounded-lg bg-slate-800 px-2 py-1 text-xs text-slate-400">#{report.id}</span>
@@ -1416,9 +1341,9 @@ const [aiError, setAiError] = useState<string | null>(null);
                           <span className="rounded-full border border-cyan-500/30 bg-cyan-950/40 px-2 py-1 text-[10px] font-bold text-cyan-200">👤 {report.assignedTo.name}</span>
                         )}
                       </div>
-                      <h3 className="mt-2 text-lg font-bold">{categoryEmoji(report.category)} {displayCategory(report.category)}</h3>
-                      <p className="mt-1 max-w-4xl text-sm text-slate-300">{report.description || "Detalle protegido · vista institucional"}</p>
-                      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-500">
+                      <h3 className="mt-1 text-sm font-bold">{categoryEmoji(report.category)} {displayCategory(report.category)}</h3>
+                      <p className={`mt-1 text-xs text-slate-300 ${isInstitutional ? "" : "line-clamp-2"}`}>{report.description || "Detalle protegido · vista institucional"}</p>
+                      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-slate-500">
                         <span>{formatDate(report.createdAt)}</span>
                         {report.imageUrl && <span>📷 Foto</span>}
                         {report.videoUrl && <span>🎥 Video</span>}
@@ -1430,13 +1355,13 @@ const [aiError, setAiError] = useState<string | null>(null);
                     <div className="flex shrink-0 flex-wrap gap-2">
                       {!isInstitutional && <button
                         onClick={() => openReport(report)}
-                        className="rounded-xl bg-slate-700 px-4 py-2 text-sm font-semibold hover:bg-slate-600"
+                        className="rounded-lg bg-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-600"
                       >
                         Ver detalle
                       </button>}
                       {!isInstitutional && <button
                         onClick={() => setOpenActionsId(openActionsId === report.id ? null : report.id)}
-                        className="rounded-xl border border-slate-700 px-4 py-2 text-sm font-semibold hover:bg-slate-800"
+                        className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold hover:bg-slate-800"
                       >
                         {openActionsId === report.id ? "Cerrar acciones" : "Acciones"}
                       </button>}
@@ -1444,14 +1369,14 @@ const [aiError, setAiError] = useState<string | null>(null);
                   </div>
 
                   {!isInstitutional && openActionsId === report.id && (
-                    <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-800 pt-3">
-                      <button onClick={() => void changeStatus(report.id, "en_analisis")} disabled={updatingId === report.id} className="rounded-xl bg-blue-600 px-3 py-2 text-sm font-semibold disabled:opacity-50">🔎 En análisis</button>
-                      <button onClick={() => void changeStatus(report.id, "verificada")} disabled={updatingId === report.id} className="rounded-xl bg-violet-600 px-3 py-2 text-sm font-semibold disabled:opacity-50">✓ Verificada</button>
-                      <button onClick={() => void changeStatus(report.id, "resuelta")} disabled={updatingId === report.id} className="rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold disabled:opacity-50">✔ Resuelta</button>
-                      <button onClick={() => void changeStatus(report.id, "descartada")} disabled={updatingId === report.id} className="rounded-xl bg-slate-700 px-3 py-2 text-sm font-semibold disabled:opacity-50">✕ Descartar</button>
-                      <button onClick={() => void changeStatus(report.id, "pendiente")} disabled={updatingId === report.id} className="rounded-xl border border-slate-700 px-3 py-2 text-sm font-semibold disabled:opacity-50">↩ Pendiente</button>
+                    <div className="mt-2 flex flex-wrap gap-1.5 border-t border-slate-800 pt-2">
+                      <button onClick={() => void changeStatus(report.id, "en_analisis")} disabled={updatingId === report.id} className="rounded-xl bg-blue-600 px-2 py-1.5 text-xs font-semibold disabled:opacity-50">🔎 En análisis</button>
+                      <button onClick={() => void changeStatus(report.id, "verificada")} disabled={updatingId === report.id} className="rounded-xl bg-violet-600 px-2 py-1.5 text-xs font-semibold disabled:opacity-50">✓ Verificada</button>
+                      <button onClick={() => void changeStatus(report.id, "resuelta")} disabled={updatingId === report.id} className="rounded-xl bg-emerald-600 px-2 py-1.5 text-xs font-semibold disabled:opacity-50">✔ Resuelta</button>
+                      <button onClick={() => void changeStatus(report.id, "descartada")} disabled={updatingId === report.id} className="rounded-xl bg-slate-700 px-2 py-1.5 text-xs font-semibold disabled:opacity-50">✕ Descartar</button>
+                      <button onClick={() => void changeStatus(report.id, "pendiente")} disabled={updatingId === report.id} className="rounded-xl border border-slate-700 px-2 py-1.5 text-xs font-semibold disabled:opacity-50">↩ Pendiente</button>
                       {report.latitude !== null && report.longitude !== null && (
-                        <button onClick={() => highlightInProjection(report)} className="rounded-xl border border-amber-500/50 bg-amber-950/30 px-3 py-2 text-sm font-semibold text-amber-200">📺 Proyectar</button>
+                        <button onClick={() => highlightInProjection(report)} className="rounded-xl border border-amber-500/50 bg-amber-950/30 px-2 py-1.5 text-xs font-semibold text-amber-200">📺 Proyectar</button>
                       )}
                     </div>
                   )}
@@ -1475,6 +1400,10 @@ const [aiError, setAiError] = useState<string | null>(null);
             </div>
           )}
         </section>
+
+            )}
+          </aside>
+        </div>
 
         {historyOpen && (
           <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-5">
