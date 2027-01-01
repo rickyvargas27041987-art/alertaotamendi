@@ -474,6 +474,25 @@ export default function WeatherOperationalAlert({
     useRef(
       onShowZones
     );
+  const sessionStateRef = useRef<StoredOperationalState>(emptyState());
+
+  function getStateForSession() {
+    const stored = readOperationalState();
+    for (const [id, value] of Object.entries(sessionStateRef.current.alerts)) {
+      const previous = stored.alerts[id];
+      stored.alerts[id] = {
+        notifiedRank: Math.max(previous?.notifiedRank ?? 0, value.notifiedRank),
+        acknowledgedRank: Math.max(previous?.acknowledgedRank ?? 0, value.acknowledgedRank),
+        updatedAt: Math.max(previous?.updatedAt ?? 0, value.updatedAt),
+      };
+    }
+    return stored;
+  }
+
+  function saveStateForSession(state: StoredOperationalState) {
+    sessionStateRef.current = state;
+    writeOperationalState(state);
+  }
 
   useEffect(() => {
     showZonesRef.current =
@@ -489,7 +508,7 @@ export default function WeatherOperationalAlert({
     }
 
     const stored =
-      readOperationalState();
+      getStateForSession();
 
     const candidates =
       alerts
@@ -603,9 +622,7 @@ export default function WeatherOperationalAlert({
           Date.now(),
       };
 
-      writeOperationalState(
-        stored
-      );
+      saveStateForSession(stored);
 
       playOperationalSound(
         next.rank
@@ -638,7 +655,7 @@ export default function WeatherOperationalAlert({
       );
 
     const stored =
-      readOperationalState();
+      getStateForSession();
 
     const previous =
       stored.alerts[
@@ -672,9 +689,7 @@ export default function WeatherOperationalAlert({
         Date.now(),
     };
 
-    writeOperationalState(
-      stored
-    );
+    saveStateForSession(stored);
 
     setActiveAlert(
       null
@@ -699,14 +714,14 @@ export default function WeatherOperationalAlert({
     <div className="pointer-events-none fixed inset-x-0 top-4 z-[99980] flex justify-center px-4">
 
       <div
-        className={`pointer-events-auto w-full max-w-2xl rounded-3xl border-2 ${severity.border} ${severity.background} p-5 text-white shadow-2xl backdrop-blur-xl ${
+        className={`pointer-events-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border-2 ${severity.border} ${severity.background} p-5 text-white shadow-2xl backdrop-blur-xl ${
           severity.pulse
             ? "animate-pulse"
             : ""
         }`}
       >
 
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex shrink-0 items-start justify-between gap-3">
 
           <div className="min-w-0">
 
@@ -723,16 +738,24 @@ export default function WeatherOperationalAlert({
 
           </div>
 
-          <span
-            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-black ${severity.badge}`}
-          >
-            {
-              severity.label
-            }
-          </span>
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            <span className={`rounded-full border px-3 py-1.5 text-xs font-black ${severity.badge}`}>
+              {severity.label}
+            </span>
+            <button
+              type="button"
+              aria-label="Cerrar aviso meteorológico y marcarlo como revisado"
+              title="Cerrar aviso y continuar trabajando"
+              onClick={acknowledgeAlert}
+              className="rounded-xl border border-slate-500 bg-slate-900 px-3 py-2 text-xs font-black text-white hover:bg-slate-700"
+            >
+              ✕ Cerrar aviso
+            </button>
+          </div>
 
         </div>
 
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {activeAlert.headline && (
           <p className="mt-3 text-sm font-bold leading-5 text-slate-100">
             {
@@ -853,6 +876,7 @@ export default function WeatherOperationalAlert({
         <p className="mt-3 text-[10px] leading-4 text-slate-500">
           El aviso sonoro se reproduce una sola vez por alerta y vuelve a activarse únicamente si aumenta su severidad.
         </p>
+        </div>
 
       </div>
 

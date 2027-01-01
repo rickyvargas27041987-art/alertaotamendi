@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+import {
+  watchWeatherProjection,
+  type WeatherProjectionAlert,
+} from "@/lib/weatherProjectionControl";
 
 const MapaAlertas = dynamic(() => import("../../components/MapaAlertas"), { ssr: false });
 
@@ -15,17 +19,6 @@ type Report = {
 type Zone = { province: string; district: string; locality: string | null };
 type FocusTarget = { latitude: number; longitude: number; radiusMeters?: number; key: number };
 type AlertCard = { report: Report; priority: Priority; address: string; area: string; manual?: boolean };
-type WeatherProjectionAlert = {
-  id: number;
-  event: string;
-  severity: string | null;
-  headline: string | null;
-  description: string | null;
-  instruction: string | null;
-  areaDescription: string | null;
-  onsetAt: string | null;
-  expiresAt: string | null;
-};
 function weatherSeverityInfo(value: string | null) {
   const severity = value?.toLowerCase() || "";
 
@@ -111,7 +104,6 @@ export default function MapaGrandePage() {
   const alertTimerRef = useRef<number | null>(null);
   const focusKeyRef = useRef(0);
   const lastProjectionCommandRef = useRef(0);
-  const lastWeatherProjectionCommandRef = useRef(0);
 
   const showOperationalAlert = useCallback(async (report: Report, manual = false) => {
     if (report.latitude === null || report.longitude === null) return;
@@ -231,83 +223,9 @@ export default function MapaGrandePage() {
     return () => { window.removeEventListener("storage", onStorage); window.clearInterval(interval); };
   }, [ready, reports, showOperationalAlert]);
   useEffect(() => {
-  if (!ready) return;
-
-  const readWeatherProjectionCommand = () => {
-    try {
-      const raw = window.localStorage.getItem(
-        "alerta_otamendi_weather_projection_v1"
-      );
-
-      if (!raw) return;
-
-      const command = JSON.parse(raw) as {
-        action?: "SHOW" | "HIDE";
-        timestamp?: number;
-        alert?: WeatherProjectionAlert;
-      };
-
-      if (
-        !command.timestamp ||
-        command.timestamp <=
-          lastWeatherProjectionCommandRef.current
-      ) {
-        return;
-      }
-
-      lastWeatherProjectionCommandRef.current =
-        command.timestamp;
-
-      if (command.action === "HIDE") {
-        setWeatherProjection(null);
-        return;
-      }
-
-      if (
-        command.action === "SHOW" &&
-        command.alert
-      ) {
-        setWeatherProjection(command.alert);
-      }
-    } catch (error) {
-      console.warn(
-        "No se pudo leer la proyección meteorológica:",
-        error
-      );
-    }
-  };
-
-  readWeatherProjectionCommand();
-
-  const onStorage = (event: StorageEvent) => {
-    if (
-      event.key ===
-      "alerta_otamendi_weather_projection_v1"
-    ) {
-      readWeatherProjectionCommand();
-    }
-  };
-
-  window.addEventListener(
-    "storage",
-    onStorage
-  );
-
-  const interval =
-    window.setInterval(
-      readWeatherProjectionCommand,
-      1000
-    );
-
-  return () => {
-    window.removeEventListener(
-      "storage",
-      onStorage
-    );
-
-    window.clearInterval(interval);
-  };
-}, [ready]);
+    if (!ready) return;
+    return watchWeatherProjection(setWeatherProjection);
+  }, [ready]);
 
   if (!ready) return <main className="flex min-h-screen items-center justify-center bg-slate-950 text-white">Cargando mapa operativo…</main>;
 

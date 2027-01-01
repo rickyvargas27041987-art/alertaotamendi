@@ -7,8 +7,11 @@ import {
   type WeatherMonitorZone,
 } from "@/lib/weatherJurisdiction";
 
-const WEATHER_PROJECTION_KEY =
-  "alerta_otamendi_weather_projection_v1";
+import {
+  readWeatherProjection,
+  watchWeatherProjection,
+  writeWeatherProjection,
+} from "@/lib/weatherProjectionControl";
 
 const WEATHER_LAYER_KEY =
   "alerta_otamendi_weather_layer_v1";
@@ -266,6 +269,12 @@ export default function WeatherAlertsPanel({
       null
     );
 
+  const [projectionError, setProjectionError] = useState("");
+
+  useEffect(() => watchWeatherProjection((alert) => {
+    setProjectedId(alert?.id ?? null);
+  }), []);
+
   /* =======================================================
      LEER ESTADO DE LA CAPA SMN
   ======================================================= */
@@ -510,72 +519,36 @@ export default function WeatherAlertsPanel({
      PROYECCIÓN EN MAPA GRANDE
   ======================================================= */
 
-  function projectAlert(
-    alert: WeatherAlert
-  ) {
-    const command = {
-      action: "SHOW",
-      timestamp:
-        Date.now(),
-
-      alert: {
-        id:
-          alert.id,
-
-        event:
-          alert.event,
-
-        severity:
-          alert.severity,
-
-        headline:
-          alert.headline,
-
-        description:
-          alert.description,
-
-        instruction:
-          alert.instruction,
-
-        areaDescription:
-          alert.areaDescription,
-
-        onsetAt:
-          alert.onsetAt ||
-          alert.effectiveAt,
-
-        expiresAt:
-          alert.expiresAt,
-      },
-    };
-
-    window.localStorage.setItem(
-      WEATHER_PROJECTION_KEY,
-      JSON.stringify(
-        command
-      )
-    );
-
-    setProjectedId(
-      alert.id
-    );
+  function projectAlert(alert: WeatherAlert) {
+    try {
+      writeWeatherProjection({
+        id: alert.id,
+        event: alert.event,
+        severity: alert.severity,
+        headline: alert.headline,
+        description: alert.description,
+        instruction: alert.instruction,
+        areaDescription: alert.areaDescription,
+        onsetAt: alert.onsetAt || alert.effectiveAt,
+        expiresAt: alert.expiresAt,
+      });
+      setProjectedId(readWeatherProjection()?.id ?? null);
+      setProjectionError("");
+    } catch {
+      setProjectionError("No se pudo guardar la proyección en este navegador.");
+      setOpen(true);
+    }
   }
 
   function hideProjection() {
-    window.localStorage.setItem(
-      WEATHER_PROJECTION_KEY,
-      JSON.stringify({
-        action:
-          "HIDE",
-
-        timestamp:
-          Date.now(),
-      })
-    );
-
-    setProjectedId(
-      null
-    );
+    try {
+      writeWeatherProjection(null);
+      setProjectedId(null);
+      setProjectionError("");
+    } catch {
+      setProjectionError("No se pudo enviar el cierre. Revisá el almacenamiento del navegador del centro de monitoreo y volvé a intentarlo.");
+      setOpen(true);
+    }
   }
 
   return (
@@ -614,16 +587,27 @@ export default function WeatherAlertsPanel({
           : "Sin alertas"}
       </button>
 
+      {projectedId !== null && (
+        <button
+          type="button"
+          onClick={hideProjection}
+          className="rounded-2xl border border-red-400/40 bg-red-950/40 px-4 py-3 text-sm font-black text-red-200 hover:bg-red-950"
+          title="Retirar el cartel del mapa grande sin cancelar la alerta"
+        >
+          ✕ Quitar proyección SMN
+        </button>
+      )}
+
       {/* MENÚ FLOTANTE */}
 
       {open && (
-        <div className="fixed inset-0 z-[99999] flex items-start justify-center bg-black/60 p-4 pt-16 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm">
 
-          <div className="flex max-h-[calc(100vh-100px)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-sky-500/30 bg-slate-950 shadow-2xl">
+          <div className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-sky-500/30 bg-slate-950 shadow-2xl">
 
             {/* ENCABEZADO */}
 
-            <div className="flex items-center justify-between gap-4 border-b border-slate-800 px-5 py-4">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950 px-4 py-3">
 
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-300">
@@ -639,18 +623,32 @@ export default function WeatherAlertsPanel({
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  setOpen(false)
-                }
-                className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-black text-slate-300 hover:bg-slate-800"
-              >
-                ✕
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={hideProjection}
+                  title="Ocultar solamente el cartel proyectado"
+                  className="rounded-xl border border-red-400/40 bg-red-950/40 px-3 py-2 text-xs font-black text-red-200 hover:bg-red-950"
+                >
+                  Quitar del mapa grande
+                </button>
+                <button
+                  type="button"
+                  aria-label="Cerrar panel SMN"
+                  onClick={() => setOpen(false)}
+                  className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-black text-slate-300 hover:bg-slate-800"
+                >
+                  ✕
+                </button>
+              </div>
 
             </div>
 
+            {projectionError && (
+              <p role="alert" className="shrink-0 px-4 py-2 text-xs text-red-300">{projectionError}</p>
+            )}
+
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {/* RESUMEN */}
 
             <div className="border-b border-slate-800 p-4">
@@ -764,10 +762,7 @@ export default function WeatherAlertsPanel({
                 onClick={
                   toggleWeatherZones
                 }
-                disabled={
-                  alerts.length ===
-                  0
-                }
+                disabled={alerts.length === 0 && !showWeatherZones}
                 className={`w-full rounded-2xl border px-4 py-3 text-sm font-black transition disabled:cursor-not-allowed disabled:opacity-40 ${
                   showWeatherZones
                     ? "border-sky-400 bg-sky-500/20 text-sky-100"
@@ -787,7 +782,7 @@ export default function WeatherAlertsPanel({
 
             {/* LISTA */}
 
-            <div className="flex-1 overflow-y-auto p-4">
+            <div className="p-4">
 
               {alerts.length ===
               0 ? (
@@ -953,7 +948,9 @@ export default function WeatherAlertsPanel({
 
             </div>
 
-            <div className="border-t border-slate-800 px-5 py-3 text-xs text-slate-500">
+            </div>
+
+            <div className="shrink-0 border-t border-slate-800 px-5 py-3 text-xs text-slate-500">
               Fuente oficial: Servicio Meteorológico Nacional · actualización automática cada 10 minutos.
             </div>
 
