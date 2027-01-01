@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Home from "@/app/page";
-import InstallationLanding from "@/app/components/InstallationLanding";
 import { brandMetadataIcons } from "@/lib/brand";
 import { installationLocality, installationName } from "@/lib/localInstallation";
 
@@ -25,10 +24,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default async function LocalInstallPage({ params, searchParams }: Props) {
+export default async function LocalInstallPage({ params }: Props) {
   const { id } = await params;
   const locality = installationLocality(id);
   if (!locality) notFound();
-  const name = installationName(locality.nombre);
-  return <InstallationLanding id={id} name={name} province={locality.provincia} launch={(await searchParams).abrir === "1"}><Home /></InstallationLanding>;
+  // Keep previously installed shortcuts and their manifest scope; no new locality selector.
+  return <Home />;
 }

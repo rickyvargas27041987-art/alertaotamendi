@@ -6,8 +6,8 @@ export function installationLocality(id: string) {
   return localidadesArgentina.find((item) => item.id === id) ?? null;
 }
 
-export function installationName(name: string) {
-  return name === "Comandante Nicanor Otamendi" ? BRAND_NAME : `${BRAND_NAME} · ${name}`;
+export function installationName(_name: string) {
+  return BRAND_NAME;
 }
 
 export function localManifest(id: string): MetadataRoute.Manifest | null {

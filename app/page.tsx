@@ -192,6 +192,9 @@ export default function Home() {
   const [description, setDescription] = useState("");
   const [civilDefenseType, setCivilDefenseType] = useState("");
   const [sending, setSending] = useState(false);
+  const [sendStep, setSendStep] = useState("");
+  const [reportLocationStatus, setReportLocationStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [recordingBusy, setRecordingBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
@@ -227,6 +230,35 @@ export default function Home() {
   const emergencyMenuRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const baselineReadyRef = useRef(false);
+  const reportShellRef = useRef<HTMLDivElement | null>(null);
+  const sendingRef = useRef(false);
+  const recordingBusyRef = useRef(false);
+  const reportPositionRef = useRef<GeolocationPosition | null>(null);
+  const reportPositionPending = useRef<Promise<GeolocationPosition> | null>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
+  const civilTypeRef = useRef<HTMLSelectElement | null>(null);
+
+  // A fixed report layout uses the visible viewport, including Android/ iOS keyboard resizing.
+  useEffect(() => {
+    if (mainView !== "formulario") return;
+    const shell = reportShellRef.current;
+    if (!shell) return;
+    const viewport = window.visualViewport;
+    function syncViewport() {
+      if (!shell) return;
+      shell.style.setProperty("--report-viewport-height", `${viewport?.height ?? window.innerHeight}px`);
+      shell.style.setProperty("--report-viewport-top", `${viewport?.offsetTop ?? 0}px`);
+    }
+    syncViewport();
+    viewport?.addEventListener("resize", syncViewport);
+    viewport?.addEventListener("scroll", syncViewport);
+    window.addEventListener("resize", syncViewport);
+    return () => {
+      viewport?.removeEventListener("resize", syncViewport);
+      viewport?.removeEventListener("scroll", syncViewport);
+      window.removeEventListener("resize", syncViewport);
+    };
+  }, [mainView]);
 
   async function registerAppInstallation(lat?: number, lon?: number) {
     const installationId = getOrCreateInstallationId();
@@ -448,21 +480,35 @@ export default function Home() {
     else await enableNotifications();
   }
 
-  async function getLocation() {
-    if (!navigator.geolocation) {
-      setLocationMessage("❌ Este dispositivo no permite geolocalización.");
-      return;
+  function getReportPosition(force = false): Promise<GeolocationPosition> {
+    const cached = reportPositionRef.current;
+    if (!force && cached && Date.now() - cached.timestamp <= 60_000) {
+      setReportLocationStatus("ready");
+      return Promise.resolve(cached);
     }
+    if (reportPositionPending.current) return reportPositionPending.current;
+    setReportLocationStatus("loading");
+    const pending = Promise.resolve().then(async () => {
+      try {
+        if (!navigator.geolocation) throw new Error("Ubicación no disponible.");
+        const position = await getPosition();
+        reportPositionRef.current = position;
+        setReportLocationStatus("ready");
+        return position;
+      } catch (error) {
+        reportPositionRef.current = null;
+        setReportLocationStatus("error");
+        throw error;
+      } finally {
+        reportPositionPending.current = null;
+      }
+    });
+    reportPositionPending.current = pending;
+    return pending;
+  }
 
-    setLocationMessage("📍 Obteniendo ubicación…");
-    try {
-      const position = await getPosition();
-      setLatitude(position.coords.latitude);
-      setLongitude(position.coords.longitude);
-      setLocationMessage("✅ Ubicación lista para enviar la alerta.");
-    } catch {
-      setLocationMessage("❌ No se pudo obtener la ubicación.");
-    }
+  async function getLocation(force = false) {
+    try { await getReportPosition(force); } catch { /* La pantalla permite reintentar. */ }
   }
 
   useEffect(() => {
@@ -804,8 +850,12 @@ export default function Home() {
   }
 
   async function startRecording() {
+    if (recordingBusyRef.current || sendingRef.current || mediaRecorderRef.current?.state === "recording") return;
+    recordingBusyRef.current = true;
+    setRecordingBusy(true);
+    let stream: MediaStream | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const preferredMimeType = [
         "audio/webm;codecs=opus",
         "audio/webm",
@@ -827,16 +877,31 @@ export default function Home() {
         const mimeType = recorder.mimeType || preferredMimeType || "audio/webm";
         const extension = mimeType.includes("mp4") ? "mp4" : "webm";
         const blob = new Blob(audioChunksRef.current, { type: mimeType });
-        setAudio(
-          new File([blob], `audio-${Date.now()}.${extension}`, { type: mimeType })
-        );
+        const file = new File([blob], `audio-${Date.now()}.${extension}`, { type: mimeType });
+        if (validateFile(file, 15, "El audio") && file.size > 0) {
+          setAudio(file);
+          setMessage("");
+        }
         setIsRecording(false);
+        recordingBusyRef.current = false;
+        setRecordingBusy(false);
         recorder.stream.getTracks().forEach((track) => track.stop());
       };
 
+      recorder.onerror = () => {
+        recorder.stream.getTracks().forEach((track) => track.stop());
+        recordingBusyRef.current = false;
+        setRecordingBusy(false);
+        setIsRecording(false);
+        setMessage("❌ No se pudo grabar el audio. Podés enviar el reporte sin adjuntos.");
+      };
       recorder.start();
       setIsRecording(true);
+      setRecordingBusy(false);
     } catch (error) {
+      stream?.getTracks().forEach((track) => track.stop());
+      recordingBusyRef.current = false;
+      setRecordingBusy(false);
       console.error("Error al acceder al micrófono:", error);
 
       const errorName =
@@ -873,6 +938,15 @@ export default function Home() {
     return true;
   }
 
+  function chooseEvidence(file: File | undefined, kind: "photo" | "video") {
+    if (!file) return;
+    const isPhoto = kind === "photo";
+    if (!validateFile(file, isPhoto ? 10 : 50, isPhoto ? "La foto" : "El video")) return;
+    setMessage("");
+    if (isPhoto) setPhoto(file);
+    else setVideo(file);
+  }
+
   async function uploadMedia(file: File, folder: string) {
     const authorization = await fetch("/api/media/upload-url", {
       method: "POST",
@@ -901,47 +975,50 @@ export default function Home() {
   }
 
   async function sendReport() {
+    if (sendingRef.current) return;
+    if (recordingBusyRef.current) {
+      setMessage("⚠️ Terminá de grabar el audio antes de enviar.");
+      return;
+    }
     if (!selected) {
       setMessage("⚠️ Elegí primero qué está pasando.");
       return;
     }
     if (selected === "Defensa Civil" && !civilDefenseType) {
-      setMessage("⚠️ Elegí qué tipo de situación de Defensa Civil querés informar.");
+      setMessage("⚠️ Elegí el tipo de situación de Defensa Civil.");
+      civilTypeRef.current?.focus();
       return;
     }
     if (description.trim().length < 3) {
-      setMessage("⚠️ Contanos brevemente qué estás observando.");
+      setMessage("⚠️ Escribí al menos 3 caracteres sobre la situación.");
+      descriptionRef.current?.focus();
       return;
     }
     if (!validateFile(photo, 10, "La foto")) return;
     if (!validateFile(video, 50, "El video")) return;
     if (!validateFile(audio, 15, "El audio")) return;
 
-    let reportLatitude = latitude;
-    let reportLongitude = longitude;
-
-    if (reportLatitude === null || reportLongitude === null) {
-      try {
-        setLocationMessage("📍 Confirmando ubicación…");
-        const position = await getPosition();
-        reportLatitude = position.coords.latitude;
-        reportLongitude = position.coords.longitude;
-        setLatitude(reportLatitude);
-        setLongitude(reportLongitude);
-        setLocationMessage("✅ Ubicación confirmada.");
-      } catch {
-        setMessage("❌ Necesitamos tu ubicación para enviar la alerta.");
-        return;
-      }
-    }
-
+    sendingRef.current = true;
     setSending(true);
     setMessage("");
+    setSendStep("CONFIRMANDO UBICACIÓN…");
 
     try {
+      let position: GeolocationPosition;
+      try {
+        position = await getReportPosition();
+      } catch {
+        setMessage("❌ No se pudo obtener tu ubicación. Activá el GPS y reintentá.");
+        return;
+      }
+      const reportLatitude = position.coords.latitude;
+      const reportLongitude = position.coords.longitude;
+
+      if (photo || video || audio) setSendStep("SUBIENDO ARCHIVOS…");
       const imageUrl = photo ? await uploadMedia(photo, "fotos") : null;
       const videoUrl = video ? await uploadMedia(video, "videos") : null;
       const audioUrl = audio ? await uploadMedia(audio, "audios") : null;
+      setSendStep("ENVIANDO REPORTE…");
 
       const reportDescription =
         selected === "Defensa Civil"
@@ -963,19 +1040,20 @@ export default function Home() {
       });
 
       const data = await response.json();
-      if (!response.ok) {
-        setMessage(`❌ ${data.message || "No se pudo enviar la alerta."}`);
+      if (!response.ok || !data.success || !data.report?.id) {
+        setMessage(`❌ ${data.message || "No se pudo confirmar el envío del reporte."}`);
         return;
       }
 
-      if (data.report?.id) {
-        const savedReports: number[] = JSON.parse(
-          localStorage.getItem("mis_reportes") || "[]"
-        );
+      // A device-storage failure after server acceptance must never look like a failed report.
+      try {
+        const savedReports: number[] = JSON.parse(localStorage.getItem("mis_reportes") || "[]");
         if (!savedReports.includes(data.report.id)) {
           savedReports.push(data.report.id);
           localStorage.setItem("mis_reportes", JSON.stringify(savedReports.slice(-100)));
         }
+      } catch (error) {
+        console.warn("Reporte recibido, no se pudo guardar el número en el dispositivo:", error);
       }
 
       setMessage(`✅ Alerta enviada. Número de reporte: #${data.report?.id ?? ""}`);
@@ -986,6 +1064,10 @@ export default function Home() {
       setPhoto(null);
       setVideo(null);
       setAudio(null);
+      setReportLocationStatus("idle");
+      reportPositionRef.current = null;
+      setEmergencyMenuOpen(false);
+      window.scrollTo({ top: 0, behavior: "instant" });
       if (!notificationsEnabled) {
         setLatitude(null);
         setLongitude(null);
@@ -995,7 +1077,9 @@ export default function Home() {
       console.error("Error enviando alerta:", error);
       setMessage("❌ Error de conexión con el sistema.");
     } finally {
+      sendingRef.current = false;
       setSending(false);
+      setSendStep("");
     }
   }
 
@@ -1106,13 +1190,6 @@ export default function Home() {
               <div className="rounded-2xl bg-slate-900 p-3">
                 <p className="font-bold text-white">📄 Seguimiento de tus reportes</p>
                 <p className="mt-1">Desde “Mis reportes” podés consultar el estado de los avisos enviados desde este dispositivo, sin acceder a información privada de otros vecinos.</p>
-              </div>
-
-              <div className="rounded-2xl bg-slate-900 p-3">
-                <p className="font-bold text-white">📲 Instalar para mi localidad</p>
-                <p className="mt-1">
-                  Desde este botón podés elegir o indicar el nombre de tu localidad y dejar la app preparada para esa zona. Así vas a tener la aplicación identificada para el lugar donde vivís o donde la uses habitualmente.
-                </p>
               </div>
 
               <div className="rounded-2xl border border-sky-500/25 bg-sky-950/20 p-3">
@@ -1565,8 +1642,22 @@ export default function Home() {
         </div>
       )}
 
-      <div className="mx-auto max-w-md px-4 pb-10 sm:px-5">
-        <header className="sticky top-0 z-30 -mx-4 flex items-center justify-between border-b border-slate-900 bg-slate-950/90 px-4 py-4 backdrop-blur sm:-mx-5 sm:px-5">
+      <div ref={reportShellRef} className={mainView === "formulario" ? "citizen-report-shell" : "mx-auto max-w-md px-4 pb-10 sm:px-5"}>
+        {mainView === "formulario" ? (
+          <header className="citizen-report-top">
+            <button type="button" aria-label="Volver a categorías" title="Cambiar categoría"
+              disabled={sending || isRecording || recordingBusy}
+              onClick={() => {
+                if (sendingRef.current || recordingBusyRef.current) return;
+                setMainView("alertas"); setSelected(""); setCivilDefenseType(""); setMessage(""); setEmergencyMenuOpen(false);
+                window.scrollTo({ top: 0, behavior: "instant" });
+              }}
+              className="citizen-report-back rounded-xl border border-slate-700 bg-slate-900 font-black disabled:opacity-50">←</button>
+            <h1 className="min-w-0 flex-1 text-base font-black leading-tight">{selectedCategory?.icon} {selectedCategory?.label ?? selected}</h1>
+            <button type="button" onClick={() => setEmergencyMenuOpen(true)}
+              className="citizen-report-call rounded-xl border border-red-500/45 bg-red-950/40 px-2 text-xs font-bold text-red-100">☎ Emergencias</button>
+          </header>
+        ) : <header className="sticky top-0 z-30 -mx-4 flex items-center justify-between border-b border-slate-900 bg-slate-950/90 px-4 py-4 backdrop-blur sm:-mx-5 sm:px-5">
           <button
             type="button"
             onClick={() => {
@@ -1600,7 +1691,7 @@ export default function Home() {
           >
             {notificationBusy ? "…" : notificationsEnabled ? "🔔" : "🔕"}
           </button>
-        </header>
+        </header>}
 
         {mainView === "inicio" && (
           <>
@@ -1726,14 +1817,6 @@ export default function Home() {
               </button>
             </section>
 
-            <div className="mt-4">
-              <a
-                href="/instalar"
-                className="block w-full rounded-2xl border border-emerald-400/35 bg-emerald-950/30 px-4 py-3 text-center text-sm font-bold text-emerald-100 transition active:scale-[0.99]"
-              >
-                📲 Instalar para mi localidad
-              </a>
-            </div>
           </>
         )}
 
@@ -1812,7 +1895,7 @@ export default function Home() {
 
         {mainView === "alertas" && (
           <>
-            <section className="pt-6">
+            <section className="pt-3">
               <button
                 type="button"
                 onClick={() => {
@@ -1826,13 +1909,11 @@ export default function Home() {
               >
                 ← Volver al inicio
               </button>
-              <h2 className="mt-4 text-3xl font-black leading-tight">NUEVO REPORTE</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-400">
-                Elegí qué está pasando. Al tocar una opción se abrirá el formulario del reporte en una pantalla separada.
-              </p>
+              <h2 className="mt-2 text-xl font-black leading-tight">¿Qué está pasando?</h2>
             </section>
 
-            <section className="mt-6 grid grid-cols-2 gap-3">
+            {message && <div role="status" className="mt-3 rounded-xl border border-emerald-600/50 bg-slate-900 p-3 text-sm font-bold">{message}</div>}
+            <section className="mt-3 grid grid-cols-2 gap-2">
               {categories.filter((category) => !category.utility).map((category) => (
                 <button
                   key={category.title}
@@ -1841,11 +1922,12 @@ export default function Home() {
                     setCivilDefenseType("");
                     setMessage("");
                     setMainView("formulario");
-                    window.scrollTo({ top: 0, behavior: "smooth" });
+                    window.scrollTo({ top: 0, behavior: "instant" });
+                    void getLocation();
                   }}
-                  className="relative min-h-36 overflow-hidden rounded-3xl border-2 border-red-500 bg-[#020305] p-4 text-left shadow-[0_0_4px_rgba(255,35,55,0.90),0_0_12px_rgba(255,20,45,0.78),0_0_24px_rgba(255,0,35,0.34),inset_0_1px_0_rgba(255,255,255,0.08),inset_0_-2px_0_rgba(120,0,15,0.42)] transition-all duration-150 before:pointer-events-none before:absolute before:inset-x-3 before:top-0 before:h-10 before:rounded-full before:bg-gradient-to-b before:from-white/10 before:to-transparent before:blur-md hover:border-red-400 active:translate-y-[2px] active:scale-[0.985]"
+                  className="relative min-h-[94px] overflow-hidden rounded-2xl border-2 border-red-500 bg-[#020305] p-3 text-left shadow-[0_0_4px_rgba(255,35,55,0.90),0_0_12px_rgba(255,20,45,0.78),0_0_24px_rgba(255,0,35,0.34),inset_0_1px_0_rgba(255,255,255,0.08),inset_0_-2px_0_rgba(120,0,15,0.42)] transition-all duration-150 before:pointer-events-none before:absolute before:inset-x-3 before:top-0 before:h-10 before:rounded-full before:bg-gradient-to-b before:from-white/10 before:to-transparent before:blur-md hover:border-red-400 active:translate-y-[2px] active:scale-[0.985]"
                 >
-                  <div className={`mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 ${category.color} text-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_3px_8px_rgba(0,0,0,0.28)]`}>
+                  <div className={`mb-2 flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 ${category.color} text-xl shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_3px_8px_rgba(0,0,0,0.28)]`}>
                     {category.icon}
                   </div>
                   <p className="text-sm font-black text-white">{category.label ?? category.title}</p>
@@ -1854,122 +1936,96 @@ export default function Home() {
               ))}
             </section>
 
-            {message && (
-              <div className="mt-4 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-center text-sm font-semibold">{message}</div>
-            )}
+
           </>
         )}
 
         {mainView === "formulario" && selected && (
           <>
-            <section className="pt-6">
-              <button
-                type="button"
-                onClick={() => {
-                  setMainView("alertas");
-                  setSelected("");
-                  setCivilDefenseType("");
-                  setMessage("");
-                  setEmergencyMenuOpen(false);
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
-                className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-300"
-              >
-                ← Volver a categorías
-              </button>
-
-              <div className="mt-4 rounded-3xl border border-slate-800 bg-slate-900 p-5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-red-300">NUEVO REPORTE</p>
-                <h2 className="mt-2 text-2xl font-black">{selectedCategory?.icon} {selected}</h2>
-                <p className="mt-2 text-sm leading-6 text-slate-400">
-                  Completá los datos necesarios y enviá el reporte.
-                </p>
-              </div>
-            </section>
-
-            <section className="mt-4 rounded-3xl border border-slate-800 bg-slate-900 p-5">
-              {selected === "Defensa Civil" && (
-                <div className="rounded-2xl border border-cyan-700/40 bg-cyan-950/20 p-4">
-                  <label className="block text-sm font-bold text-cyan-100">
-                    🛡️ ¿Qué situación querés informar?
-                  </label>
-                  <select
-                    value={civilDefenseType}
-                    onChange={(event) => setCivilDefenseType(event.target.value)}
-                    className="mt-3 w-full rounded-xl border border-cyan-800/60 bg-slate-950 p-3 text-sm text-white outline-none focus:border-cyan-500"
-                  >
-                    <option value="">Elegí una opción</option>
-                    <option value="Poste o cable caído">Poste o cable caído</option>
-                    <option value="Árbol o rama caída">Árbol o rama caída</option>
-                    <option value="Animal suelto">Animal suelto</option>
-                    <option value="Anegamiento o inundación">Anegamiento o inundación</option>
-                    <option value="Riesgo estructural">Riesgo estructural</option>
-                    <option value="Obstáculo o peligro en la vía pública">Obstáculo o peligro en la vía pública</option>
-                    <option value="Otro">Otro</option>
-                  </select>
-                  <p className="mt-2 text-xs leading-5 text-cyan-100/60">
-                    El tipo seleccionado se enviará al Centro de Monitoreo y permitirá derivarlo a Defensa Civil.
-                  </p>
-                </div>
-              )}
-
-              <label className={`${selected === "Defensa Civil" ? "mt-5" : ""} block text-sm font-semibold`}>Contanos qué estás observando</label>
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value.slice(0, 1000))}
-                placeholder="Ej.: vehículo detenido hace varios minutos frente a una vivienda…"
-                className="mt-2 h-32 w-full resize-none rounded-2xl border border-slate-700 bg-slate-950 p-4 text-sm outline-none placeholder:text-slate-600 focus:border-red-500"
-              />
-              <div className="mt-1 text-right text-[11px] text-slate-600">{description.length}/1000</div>
-
-              <div className="mt-4 rounded-2xl border border-slate-800 bg-slate-950 p-3">
-                <div className="flex items-center justify-between gap-3">
+            <div className="citizen-report-body">
+              <div className="citizen-report-fields rounded-2xl border border-slate-800 bg-slate-900">
+                {selected === "Defensa Civil" && (
                   <div>
-                    <p className="text-sm font-bold">📍 Ubicación</p>
-                    <p className="mt-1 text-xs text-slate-500">Necesaria para ubicar correctamente la alerta.</p>
+                    <label htmlFor="civil-type" className="block text-sm font-bold text-cyan-100">Tipo de situación</label>
+                    <select id="civil-type" ref={civilTypeRef} disabled={sending}
+                      value={civilDefenseType} onChange={(event) => setCivilDefenseType(event.target.value)}
+                      className="mt-1 w-full rounded-xl border border-cyan-800/60 bg-slate-950 px-3 py-2 text-base text-white outline-none focus:border-cyan-500">
+                      <option value="">Elegí una opción</option>
+                      <option value="Poste o cable caído">Poste o cable caído</option>
+                      <option value="Árbol o rama caída">Árbol o rama caída</option>
+                      <option value="Animal suelto">Animal suelto</option>
+                      <option value="Anegamiento o inundación">Anegamiento o inundación</option>
+                      <option value="Riesgo estructural">Riesgo estructural</option>
+                      <option value="Obstáculo o peligro en la vía pública">Obstáculo o peligro en la vía pública</option>
+                      <option value="Otro">Otro</option>
+                    </select>
                   </div>
-                  <button onClick={() => void getLocation()} className="rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold">Obtener</button>
+                )}
+                <div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <label htmlFor="report-description" className="text-sm font-bold">¿Qué está pasando?</label>
+                    <span className="text-xs text-slate-400 tabular-nums">{description.length}/1000</span>
+                  </div>
+                  <textarea id="report-description" ref={descriptionRef} value={description} disabled={sending}
+                    maxLength={1000} onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Describí brevemente lo que está pasando…"
+                    className="citizen-report-description mt-1 w-full resize-none rounded-xl border border-slate-700 bg-slate-950 p-2.5 text-base outline-none placeholder:text-slate-500 focus:border-red-500" />
                 </div>
-                {locationMessage && <p className="mt-2 text-xs font-semibold text-slate-300">{locationMessage}</p>}
-              </div>
 
-              <div className="mt-4">
-                <p className="text-sm font-semibold">Evidencia opcional</p>
-                <p className="mt-1 text-xs text-slate-500">Adjuntá solo si podés hacerlo sin exponerte ni acercarte a la situación.</p>
-              </div>
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-950 p-2.5">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold">📍 Ubicación</p>
+                    <p role="status" className={`mt-0.5 text-xs ${reportLocationStatus === "ready" ? "text-emerald-300" : reportLocationStatus === "error" ? "text-amber-300" : "text-slate-400"}`}>
+                      {reportLocationStatus === "loading" ? "Buscando tu ubicación…" : reportLocationStatus === "ready" ? "Ubicación confirmada" : reportLocationStatus === "error" ? "No disponible. Activá el GPS." : "Se confirma al enviar"}
+                    </p>
+                  </div>
+                  <button type="button" disabled={sending || reportLocationStatus === "loading"}
+                    onClick={() => void getLocation(true)}
+                    className="min-h-11 shrink-0 rounded-xl bg-slate-800 px-3 text-xs font-bold disabled:opacity-50">
+                    {reportLocationStatus === "ready" ? "Actualizar" : reportLocationStatus === "error" ? "Reintentar" : "Obtener"}
+                  </button>
+                </div>
 
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                <label className="cursor-pointer rounded-2xl bg-slate-800 py-3 text-center text-sm font-semibold">
-                  📷 {photo ? "Foto ✓" : "Foto"}
-                  <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
-                </label>
-                <label className="cursor-pointer rounded-2xl bg-slate-800 py-3 text-center text-sm font-semibold">
-                  🎥 {video ? "Video ✓" : "Video"}
-                  <input type="file" accept="video/*" capture="environment" className="hidden" onChange={(e) => setVideo(e.target.files?.[0] || null)} />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isRecording) stopRecording();
-                    else void startRecording();
-                  }}
-                  className={`rounded-2xl py-3 text-sm font-semibold ${isRecording ? "bg-red-600" : "bg-slate-800"}`}
-                >
-                  {isRecording ? "⏹️ Detener audio" : audio ? "🎤 Audio ✓" : "🎙️ Grabar audio"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEmergencyMenuOpen((value) => !value)}
-                  className="rounded-2xl bg-red-600 py-3 text-sm font-semibold"
-                >
-                  ☎️ Emergencias
-                </button>
+                <div>
+                  <p className="text-sm font-bold">Adjuntos <span className="font-normal text-slate-400">(opcionales)</span></p>
+                  <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                    <label className={`citizen-evidence-control rounded-xl border text-center font-semibold focus-within:outline focus-within:outline-cyan-400 ${photo ? "border-emerald-500/60 bg-emerald-950/40 text-emerald-200" : "border-slate-700 bg-slate-800"} ${sending ? "opacity-50" : "cursor-pointer"}`}>
+                      📷 {photo ? "Foto ✓" : "Foto"}
+                      <input aria-label="Adjuntar foto" type="file" accept="image/*" capture="environment" disabled={sending} className="sr-only" onChange={(e) => { chooseEvidence(e.target.files?.[0], "photo"); e.currentTarget.value = ""; }} />
+                    </label>
+                    <label className={`citizen-evidence-control rounded-xl border text-center font-semibold focus-within:outline focus-within:outline-cyan-400 ${video ? "border-emerald-500/60 bg-emerald-950/40 text-emerald-200" : "border-slate-700 bg-slate-800"} ${sending ? "opacity-50" : "cursor-pointer"}`}>
+                      🎥 {video ? "Video ✓" : "Video"}
+                      <input aria-label="Adjuntar video" type="file" accept="video/*" capture="environment" disabled={sending} className="sr-only" onChange={(e) => { chooseEvidence(e.target.files?.[0], "video"); e.currentTarget.value = ""; }} />
+                    </label>
+                    <button type="button" disabled={sending || recordingBusy}
+                      onClick={() => { if (isRecording) stopRecording(); else void startRecording(); }}
+                      className={`citizen-evidence-control rounded-xl border font-semibold disabled:opacity-50 ${isRecording ? "border-red-400 bg-red-700" : audio ? "border-emerald-500/60 bg-emerald-950/40 text-emerald-200" : "border-slate-700 bg-slate-800"}`}>
+                      {isRecording ? "⏹ Detener" : recordingBusy ? "Esperá…" : audio ? "🎙 Audio ✓" : "🎙 Audio"}
+                    </button>
+                  </div>
+                  {(photo || video || audio) && <div className="mt-1 flex flex-wrap gap-1">
+                    {photo && <button type="button" disabled={sending} onClick={() => { setPhoto(null); setMessage(""); }} className="min-h-11 rounded-lg px-2 text-xs text-slate-300">✕ Quitar foto</button>}
+                    {video && <button type="button" disabled={sending} onClick={() => { setVideo(null); setMessage(""); }} className="min-h-11 rounded-lg px-2 text-xs text-slate-300">✕ Quitar video</button>}
+                    {audio && <button type="button" disabled={sending || isRecording || recordingBusy} onClick={() => { setAudio(null); setMessage(""); }} className="min-h-11 rounded-lg px-2 text-xs text-slate-300">✕ Quitar audio</button>}
+                  </div>}
+                  <p className="mt-1 text-xs leading-snug text-amber-100/85">No te expongas para obtener evidencia. Los adjuntos no son obligatorios.</p>
+                </div>
               </div>
+            </div>
 
+            <div className="citizen-report-actions">
+              {message && <div role="alert" className="citizen-report-feedback rounded-lg border border-amber-500/40 bg-amber-950/30 px-2.5 py-2 text-xs font-semibold text-amber-100">{message}</div>}
+              <button type="button" onClick={() => void sendReport()} disabled={sending}
+                className="citizen-report-send w-full rounded-xl bg-red-600 font-black text-white shadow-lg shadow-red-950/30 transition active:bg-red-700 disabled:opacity-70">
+                {sending ? sendStep || "ENVIANDO REPORTE…" : "🚨 ENVIAR REPORTE"}
+              </button>
+              <p className="text-center text-[11px] leading-tight text-slate-400">Ante peligro inmediato, llamá a emergencias.</p>
+            </div>
               {emergencyMenuOpen && (
                 <div
                   ref={emergencyMenuRef}
-                  className="fixed inset-x-4 bottom-4 z-[9999] mx-auto max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto rounded-2xl border border-red-500/30 bg-slate-950 p-4 shadow-2xl"
+                  role="dialog" aria-label="Teléfonos de emergencia"
+                  className="absolute inset-x-3 bottom-3 z-[9999] mx-auto max-h-[calc(100%-1.5rem)] max-w-md overflow-y-auto rounded-2xl border border-red-500/30 bg-slate-950 p-4 shadow-2xl"
                 >
                   <p className="mb-3 text-center font-bold">Si hay peligro inmediato, llamá al servicio correspondiente</p>
                   <div className="grid gap-2">
@@ -1988,31 +2044,16 @@ export default function Home() {
                 </div>
               )}
 
-              <div className="mt-5 rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3 text-xs leading-5 text-amber-100/80">
-                ⚠️ No intervengas, no persigas y no te expongas para obtener una foto o video. Ante peligro inmediato, llamá al 911.
-              </div>
 
-              <button
-                onClick={() => void sendReport()}
-                disabled={sending}
-                className="mt-4 w-full rounded-2xl bg-red-500 py-4 font-black transition hover:bg-red-600 disabled:opacity-50"
-              >
-                {sending ? "ENVIANDO REPORTE…" : "🚨 ENVIAR REPORTE"}
-              </button>
-            </section>
-
-            {message && (
-              <div className="mt-4 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-center text-sm font-semibold">{message}</div>
-            )}
           </>
         )}
 
-        <footer className="py-8 text-center text-xs text-slate-600">
+        {mainView !== "formulario" && <footer className="py-8 text-center text-xs text-slate-600">
           <p>ALERTA OTAM · Comunidad conectada</p>
           <p className="mt-1 text-[9px] tracking-widest text-slate-700">
             RVS DESARROLLADOR
           </p>
-        </footer>
+        </footer>}
       </div>
     </main>
   );

@@ -398,3 +398,40 @@ body {
 .tracking-preview-dialog { margin:auto; width:min(850px,94vw); max-height:90dvh; overflow:auto; padding:0; }
 .tracking-preview-dialog::backdrop { background:#020617d9; backdrop-filter:blur(3px); }
 .tracking-preview-image { display:block; width:100%; max-height:calc(90dvh - 64px); object-fit:contain; background:#020617; }
+
+/* Mobile citizen reporting: a dedicated visible viewport, with only the fields scrolling. */
+.citizen-report-shell {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--report-viewport-top, 0px);
+  height: 100dvh;
+  height: var(--report-viewport-height, 100dvh);
+  max-width: 28rem;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  background: #020617;
+  z-index: 35;
+  overflow: hidden;
+}
+.citizen-report-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
+  border-bottom: 1px solid #243044;
+}
+.citizen-report-back, .citizen-report-call { min-height: 44px; }
+.citizen-report-back { min-width: 44px; }
+.citizen-report-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left)); }
+.citizen-report-fields { display: grid; gap: 9px; padding: 10px; }
+.citizen-report-description { height: clamp(76px, 15dvh, 118px); display: block; }
+.citizen-evidence-control { min-height: 44px; display: flex; justify-content: center; align-items: center; font-size: 13px; padding: 5px 2px; }
+.citizen-report-actions { flex: none; display: grid; gap: 5px; padding: 8px max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); border-top: 1px solid #243044; background: #020617; }
+.citizen-report-send { min-height: 48px; font-size: 15px; }
+.citizen-report-feedback { max-height: 72px; overflow-y: auto; }
+@media (max-height: 460px) {
+  .citizen-report-top { padding-block: 4px; }
+  .citizen-report-actions { padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+}

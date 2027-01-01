@@ -1,5 +1,6 @@
-import LocalityInstaller from "@/app/components/LocalityInstaller";
+import { redirect } from "next/navigation";
 
 export default function InstallPage() {
-  return <LocalityInstaller />;
+  // The shared app now has one identity. Old installation URLs remain valid.
+  redirect("/");
 }
