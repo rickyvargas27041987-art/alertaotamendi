@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { reportPriority } from "@/lib/monitorReliability.mjs";
 import { canOperateReport, getMonitorActor } from "@/lib/monitorAuth";
 
 const VALID_CATEGORIES = [
@@ -554,7 +555,7 @@ Fecha: ${candidate.createdAt.toISOString()}
 
     const prompt = `
 Sos el sistema de inteligencia artificial de apoyo
-del Centro de Monitoreo de Alerta Otamendi.
+del Centro de Monitoreo de Alerta OTAM.
 
 Analizás reportes enviados por vecinos.
 
@@ -919,6 +920,7 @@ tu análisis es solamente apoyo para el operador.
        TODAVÍA NO GUARDAMOS LAS RELACIONES
     ===================================================== */
 
+    analysis.priority = reportPriority({ category: report.category, aiPriority: analysis.priority });
     const updatedReport =
       await prisma.report.update({
         where: {

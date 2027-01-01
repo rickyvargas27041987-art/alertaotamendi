@@ -303,7 +303,7 @@ export default function OperationalPage() {
     const allowed = window.AlertaAndroid?.areNotificationsEnabled?.() ?? false;
     if (!allowed) {
       setPushState("blocked");
-      setError("Las notificaciones de Alerta Otamendi están desactivadas en Android.");
+      setError("Las notificaciones de Alerta OTAM están desactivadas en Android.");
       return false;
     }
 
@@ -508,7 +508,7 @@ export default function OperationalPage() {
     return (
       <main className="min-h-screen bg-slate-950 px-4 py-8 text-white">
         <div className="mx-auto w-full max-w-md">
-          <Link href="/" className="text-sm font-bold text-slate-400">← Volver a Alerta Otamendi</Link>
+          <Link href="/" className="text-sm font-bold text-slate-400">← Volver a Alerta OTAM</Link>
           <div className="mt-6 rounded-[32px] border border-cyan-800/60 bg-slate-900 p-6 shadow-2xl">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-cyan-600 text-3xl">📱</div>
           <p className="mt-5 text-center text-xs font-bold uppercase tracking-[0.2em] text-cyan-300">
@@ -582,7 +582,7 @@ export default function OperationalPage() {
                 {pushState === "native"
                   ? "FCM nativo está asociado a esta sesión operativa. Podés recibir avisos aunque la aplicación esté cerrada, siempre que Android permita las notificaciones y el dispositivo tenga conectividad."
                   : pushState === "fallback"
-                  ? "Este navegador no admite Push del sistema. Mientras esta pantalla permanezca abierta, Alerta Otamendi revisará nuevas alertas automáticamente y mostrará alarma interna, sonido y vibración cuando el dispositivo lo permita."
+                  ? "Este navegador no admite Push del sistema. Mientras esta pantalla permanezca abierta, Alerta OTAM revisará nuevas alertas automáticamente y mostrará alarma interna, sonido y vibración cuando el dispositivo lo permita."
                   : "Recibirás las alertas de tu servicio correspondientes a esta jurisdicción."}
               </p>
 

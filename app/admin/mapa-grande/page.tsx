@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { connectionStatus, reportPriority as priorityOf } from "@/lib/monitorReliability.mjs";
 import { useRouter } from "next/navigation";
 import {
   watchWeatherProjection,
@@ -73,13 +74,6 @@ function formatWeatherDate(value: string | null) {
     minute: "2-digit",
   });
 }
-function priorityOf(report: Report): Priority {
-  if (["critical", "high", "medium", "low"].includes(report.aiPriority ?? "")) return report.aiPriority as Priority;
-  if (report.category === "Emergencia" || report.category === "Delito / Robo") return "critical";
-  if (report.category === "Accidente" || report.category === "Incendio") return "high";
-  return "low";
-}
-
 function displayCategory(category: string) {
   return category === "Delito / Robo" ? "Hurto / Robo" : category;
 }
@@ -99,8 +93,13 @@ export default function MapaGrandePage() {
   const [alertCard, setAlertCard] = useState<AlertCard | null>(null);
   const [weatherProjection, setWeatherProjection] =
   useState<WeatherProjectionAlert | null>(null);
+  const [lastSuccess, setLastSuccess] = useState<number | null>(null);
+  const [connectionFailed, setConnectionFailed] = useState(false);
+  const connection = connectionStatus(lastSuccess, connectionFailed, now.getTime());
+  const loadingRef = useRef(false);
   const initializedRef = useRef(false);
   const seenIdsRef = useRef<Set<number>>(new Set());
+  const [projectionQueue, setProjectionQueue] = useState<number[]>([]);
   const alertTimerRef = useRef<number | null>(null);
   const focusKeyRef = useRef(0);
   const lastProjectionCommandRef = useRef(0);
@@ -110,16 +109,24 @@ export default function MapaGrandePage() {
     const priority = priorityOf(report);
     if (!manual && priority !== "high" && priority !== "critical") return;
 
-    focusKeyRef.current += 1;
+    const generation = ++focusKeyRef.current;
     setFocusTarget({ latitude: report.latitude, longitude: report.longitude, radiusMeters: 1000, key: focusKeyRef.current });
     const institutional = role === "INSTITUTIONAL";
     setAlertCard({ report, priority, address: institutional ? "Sector aproximado" : "Obteniendo dirección…", area: institutional ? "La ubicación exacta está protegida." : "", manual });
+
+    if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
+    alertTimerRef.current = window.setTimeout(() => {
+      if (focusKeyRef.current !== generation) return;
+      focusKeyRef.current += 1;
+      setAlertCard(null);
+      setFocusTarget(null);
+    }, manual ? 120000 : 30000);
 
     if (!institutional) {
       try {
         const response = await fetch(`/api/reverse-geocode?lat=${encodeURIComponent(report.latitude)}&lon=${encodeURIComponent(report.longitude)}`, { cache: "no-store" });
         const data = await response.json();
-        if (data?.success) {
+        if (data?.success && generation === focusKeyRef.current) {
           setAlertCard((current) => current?.report.id === report.id ? { ...current, address: data.address || "Ubicación identificada", area: data.area || "" } : current);
         }
       } catch (error) {
@@ -127,20 +134,18 @@ export default function MapaGrandePage() {
       }
     }
 
-    if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
-    alertTimerRef.current = window.setTimeout(() => {
-      focusKeyRef.current += 1;
-      setAlertCard(null);
-      setFocusTarget(null);
-    }, manual ? 120000 : 30000);
   }, [role]);
 
   const load = useCallback(async () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     try {
-      const response = await fetch("/api/reports", { cache: "no-store" });
-      if (response.status === 401) { router.replace("/admin/login"); return; }
+      const response = await fetch("/api/reports?monitor=1", { cache: "no-store", signal: AbortSignal.timeout(12000) });
+      if (response.status === 401) { setReports([]); setAlertCard(null); setConnectionFailed(true); router.replace("/admin/login"); return; }
       const data = await response.json();
-      if (!data.success || !Array.isArray(data.reports)) return;
+      if (!response.ok || !data.success || !Array.isArray(data.reports)) throw new Error("Respuesta de monitoreo inválida");
+      setLastSuccess(Date.now());
+      setConnectionFailed(false);
       const incoming: Report[] = data.reports;
       setReports(incoming);
 
@@ -156,19 +161,41 @@ export default function MapaGrandePage() {
           const pa = priorityOf(a) === "critical" ? 2 : 1;
           const pb = priorityOf(b) === "critical" ? 2 : 1;
           return pb - pa || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-        })[0];
+        });
 
       incoming.forEach((r) => seenIdsRef.current.add(r.id));
-      if (newImportant) void showOperationalAlert(newImportant);
-    } catch (error) { console.error("Error actualizando mapa grande:", error); }
-  }, [router, showOperationalAlert]);
+      setProjectionQueue(queue => [...new Set([...queue, ...newImportant.map(r => r.id)])]);
+    } catch (error) { setConnectionFailed(true); console.error("Error actualizando mapa grande:", error); } finally { loadingRef.current = false; }
+  }, [router]);
 
   useEffect(() => {
-    fetch("/api/admin/me", { cache: "no-store" })
-      .then(async (r) => { if (!r.ok) throw new Error("unauthorized"); return r.json(); })
-      .then((d) => { if (!d.success) throw new Error("unauthorized"); setZones(d.user?.zones ?? []); setRole(d.user?.role ?? ""); setReady(true); })
-      .catch(() => router.replace("/admin/login"));
-  }, [load, router]);
+    let stopped = false;
+    let timer: number | undefined;
+    const identify = async () => {
+      try {
+        const r = await fetch("/api/admin/me", { cache: "no-store", signal: AbortSignal.timeout(12000) });
+        if (stopped) return;
+        if (r.status === 401) { router.replace("/admin/login"); return; }
+        const d = await r.json();
+        if (!r.ok || !d.success) throw new Error("Sesión no disponible");
+        if (!stopped) { setZones(d.user?.zones ?? []); setRole(d.user?.role ?? ""); setReady(true); }
+      } catch {
+        if (!stopped) { setConnectionFailed(true); timer = window.setTimeout(identify, 5000); }
+      }
+    };
+    void identify();
+    return () => { stopped = true; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [router]);
+
+  useEffect(() => {
+    if (alertCard || projectionQueue.length === 0) return;
+    const candidates = reports.filter(r => projectionQueue.includes(r.id) && r.latitude !== null && r.longitude !== null &&
+      !["resuelta", "descartada"].includes(r.status) && ["high", "critical"].includes(priorityOf(r)));
+    candidates.sort((a, b) => Number(priorityOf(b) === "critical") - Number(priorityOf(a) === "critical") || a.id - b.id);
+    const next = candidates[0];
+    setProjectionQueue(candidates.slice(1).map(r => r.id));
+    if (next) void showOperationalAlert(next);
+  }, [alertCard, projectionQueue, reports, showOperationalAlert]);
 
   useEffect(() => {
     if (!ready) return;
@@ -227,7 +254,7 @@ export default function MapaGrandePage() {
     return watchWeatherProjection(setWeatherProjection);
   }, [ready]);
 
-  if (!ready) return <main className="flex min-h-screen items-center justify-center bg-slate-950 text-white">Cargando mapa operativo…</main>;
+  if (!ready) return <main className="flex min-h-screen items-center justify-center bg-slate-950 text-white">{connectionFailed ? "Sin conexión · reintentando…" : "Cargando mapa operativo…"}</main>;
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-slate-950">
@@ -348,7 +375,7 @@ export default function MapaGrandePage() {
       <div className="pointer-events-none absolute right-4 top-4 z-[1000] flex items-center gap-2">
         <div className="rounded-xl border border-slate-700/80 bg-slate-950/90 px-3 py-2 text-right text-white shadow-xl backdrop-blur">
           <div className="text-sm font-black">{now.toLocaleTimeString("es-AR")}</div>
-          <div className="text-[10px] text-emerald-400">● EN LÍNEA · {projectionReports.length} visibles</div>
+          <div role="status" className={`text-[10px] ${connection === "online" ? "text-emerald-400" : "text-amber-300 font-bold"}`}>{connection === "online" ? "● EN LÍNEA" : connection === "connecting" ? "● CONECTANDO" : "⚠ SIN SINCRONIZACIÓN"} · {projectionReports.length} visibles</div>
         </div>
         <button type="button" onClick={() => document.documentElement.requestFullscreen?.()} className="pointer-events-auto rounded-xl border border-slate-700 bg-slate-950/90 px-3 py-3 text-sm font-bold text-white shadow-xl hover:bg-slate-800" title="Pantalla completa">⛶</button>
       </div>

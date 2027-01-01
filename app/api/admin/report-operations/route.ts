@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { audit, canOperateReport, canOverrideAssignments, getMonitorActor } from "@/lib/monitorAuth";
+import { canOperateReport, canOverrideAssignments, getMonitorActor } from "@/lib/monitorAuth";
 
 export async function GET(request: Request) {
   const actor = await getMonitorActor();
@@ -56,42 +56,42 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ success: false, error: "Sin permiso para esta jurisdicción." }, { status: 403 });
   }
 
-  if (action === "claim") {
-    if (report.assignedToId && report.assignedToId !== actor.id && !canOverrideAssignments(actor)) {
-      return NextResponse.json({ success: false, error: "Otro operador ya tomó esta alerta." }, { status: 409 });
-    }
-    const updated = await prisma.report.update({
-      where: { id: reportId },
-      data: {
-        assignedToId: actor.id,
-        assignedAt: new Date(),
-        acknowledgedAt: report.acknowledgedAt ?? new Date(),
-        status: report.status === "pendiente" ? "en_analisis" : report.status,
-      },
-      include: { assignedTo: { select: { id: true, name: true, username: true } } },
-    });
-    await audit(actor, "REPORT_CLAIMED", `Alerta tomada por ${actor.name}`, reportId);
-    return NextResponse.json({ success: true, report: updated });
+  if (action === "claim" && (report.status === "resuelta" || report.status === "descartada")) {
+    return NextResponse.json({ success: false, error: "La alerta está cerrada." }, { status: 409 });
   }
-
-  if (action === "release") {
-    if (report.assignedToId && report.assignedToId !== actor.id && !canOverrideAssignments(actor)) {
-      return NextResponse.json({ success: false, error: "Solo el operador asignado o un administrador puede liberarla." }, { status: 403 });
-    }
-    const updated = await prisma.report.update({
-      where: { id: reportId },
-      data: { assignedToId: null, assignedAt: null },
-      include: { assignedTo: { select: { id: true, name: true, username: true } } },
-    });
-    await audit(actor, "REPORT_RELEASED", `Alerta liberada por ${actor.name}`, reportId);
-    return NextResponse.json({ success: true, report: updated });
+  if (action !== "acknowledge" && report.assignedToId && report.assignedToId !== actor.id && !canOverrideAssignments(actor)) {
+    return NextResponse.json({ success: false, error: "Otro operador tiene asignada esta alerta." }, { status: 409 });
   }
-
-  const updated = await prisma.report.update({
-    where: { id: reportId },
-    data: { acknowledgedAt: report.acknowledgedAt ?? new Date() },
-    include: { assignedTo: { select: { id: true, name: true, username: true } } },
-  });
-  await audit(actor, "REPORT_ACKNOWLEDGED", `Alerta revisada por ${actor.name}`, reportId);
-  return NextResponse.json({ success: true, report: updated });
+  if (action === "claim" && actor.id === null) {
+    return NextResponse.json({ success: false, error: "Usá una cuenta individual de operador para tomar alertas." }, { status: 400 });
+  }
+  if (action === "acknowledge" && report.acknowledgedAt) {
+    return NextResponse.json({ success: true, report });
+  }
+  const now = new Date();
+  try {
+    const updated = await prisma.$transaction(async tx => {
+      const changed = await tx.report.updateMany({
+        where: { id: reportId, updatedAt: report.updatedAt, assignedToId: report.assignedToId, acknowledgedAt: report.acknowledgedAt, status: report.status },
+        data: action === "claim" ? {
+          assignedToId: actor.id,
+          assignedAt: now,
+          acknowledgedAt: report.acknowledgedAt ?? now,
+          status: report.status === "pendiente" ? "en_analisis" : report.status,
+        } : action === "release" ? { assignedToId: null, assignedAt: null } : { acknowledgedAt: now },
+      });
+      if (changed.count !== 1) return null;
+      await tx.auditLog.create({ data: {
+        userId: actor.id, actorName: actor.name, actorUsername: actor.username, reportId,
+        action: action === "claim" ? "REPORT_CLAIMED" : action === "release" ? "REPORT_RELEASED" : "REPORT_ACKNOWLEDGED",
+        details: action === "claim" ? "Alerta tomada" : action === "release" ? "Alerta liberada" : "Alerta revisada",
+      } });
+      return tx.report.findUnique({ where: { id: reportId }, include: { assignedTo: { select: { id: true, name: true, username: true } } } });
+    });
+    if (!updated) return NextResponse.json({ success: false, error: "La alerta cambió en otra terminal. Actualizá e intentá nuevamente." }, { status: 409 });
+    return NextResponse.json({ success: true, report: updated });
+  } catch (error) {
+    console.error("Error registrando operación:", error);
+    return NextResponse.json({ success: false, error: "No se guardó la operación. Intentá nuevamente." }, { status: 500 });
+  }
 }

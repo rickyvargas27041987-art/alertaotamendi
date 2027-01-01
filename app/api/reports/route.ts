@@ -1,6 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { audit, canOperateReport, canViewReport, getMonitorActor } from "@/lib/monitorAuth";
+import { canOperateReport, canViewReport, getMonitorActor } from "@/lib/monitorAuth";
 import { notifyOperationalResponders, notifyPreventivePolice } from "@/lib/operationalNotifications";
 import { calcularDistanciaKm,sendWebPush,} from "@/lib/webPush";
 import { sendFcmNotification } from "@/lib/fcm";
@@ -135,28 +135,28 @@ function getPushTitle(
     displayCategory(category);
 
   if (priority === "critical") {
-    return `🚨 Alerta Otamendi · ${categoryLabel}`;
+    return `🚨 Alerta OTAM · ${categoryLabel}`;
   }
 
   if (priority === "high") {
-    return `⚠️ Alerta Otamendi · ${categoryLabel}`;
+    return `⚠️ Alerta OTAM · ${categoryLabel}`;
   }
 
   if (
     category ===
     "Persona sospechosa"
   ) {
-    return "👤 Alerta Otamendi · Aviso cercano";
+    return "👤 Alerta OTAM · Aviso cercano";
   }
 
   if (
     category ===
     "Vehículo sospechoso"
   ) {
-    return "🚗 Alerta Otamendi · Aviso cercano";
+    return "🚗 Alerta OTAM · Aviso cercano";
   }
 
-  return "📍 Alerta Otamendi · Aviso cercano";
+  return "📍 Alerta OTAM · Aviso cercano";
 }
 
 /* =========================================================
@@ -509,8 +509,8 @@ async function sendPreventivePush(alert: {
   );
 
   const title = escalation
-    ? "⚠️ Alerta Otamendi · Actualización preventiva"
-    : "⚠️ Alerta Otamendi · Aviso preventivo";
+    ? "⚠️ Alerta OTAM · Actualización preventiva"
+    : "⚠️ Alerta OTAM · Aviso preventivo";
   const body = escalation
     ? `La alerta preventiva aumentó a ${alert.reportCount} reportes coincidentes en el sector. Mantenga precaución y utilice los servicios oficiales ante una emergencia.`
     : "Se recibieron varios reportes coincidentes sobre una situación sospechosa en el sector. Mantenga precaución y utilice los servicios oficiales ante una emergencia.";
@@ -679,12 +679,16 @@ async function evaluateSuspiciousPattern(report: {
    PÚBLICO: información protegida
 ========================================================= */
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     /*
      * ADMINISTRADOR
      */
-    const actor = await getMonitorActor();
+    const monitor = new URL(request.url).searchParams.get("monitor") === "1";
+    const actor = await getMonitorActor(monitor);
+    if (!actor && monitor) {
+      return NextResponse.json({ success: false, message: "Sesión de monitoreo vencida." }, { status: 401 });
+    }
     if (actor) {
       const allReports =
         await prisma.report.findMany(
@@ -1144,30 +1148,28 @@ export async function PATCH(
 
     const currentReport = await prisma.report.findUnique({
       where: { id },
-      select: { id: true, province: true, district: true, locality: true, status: true },
+      select: { id: true, category: true, province: true, district: true, locality: true, status: true, acknowledgedAt: true, updatedAt: true },
     });
     if (!currentReport) return NextResponse.json({ success: false, message: "Reporte no encontrado." }, { status: 404 });
     if (!canOperateReport(actor, currentReport)) {
       return NextResponse.json({ success: false, message: "No tenés autorización para modificar reportes de esta jurisdicción." }, { status: 403 });
     }
 
-    const updatedReport =
-      await prisma.report.update(
-        {
-          where: {
-            id,
-          },
-
-          data: {
-            status,
-            acknowledgedAt: currentReport.status === "pendiente" && status !== "pendiente" ? new Date() : undefined,
-            resolvedAt: ["resuelta", "descartada"].includes(status) ? new Date() : status === "pendiente" ? null : undefined,
-          },
-          include: {
-            assignedTo: { select: { id: true, name: true, username: true } },
-          },
-        }
-      );
+    const updatedReport = await prisma.$transaction(async tx => {
+      const changed = await tx.report.updateMany({
+        where: { id, updatedAt: currentReport.updatedAt, status: currentReport.status, acknowledgedAt: currentReport.acknowledgedAt },
+        data: {
+          status,
+          acknowledgedAt: !currentReport.acknowledgedAt && status !== "pendiente" ? new Date() : undefined,
+          resolvedAt: ["resuelta", "descartada"].includes(status) ? new Date() : status === "pendiente" ? null : undefined,
+        },
+      });
+      if (changed.count !== 1) return null;
+      await tx.auditLog.create({ data: { userId: actor.id, actorName: actor.name, actorUsername: actor.username, reportId: id,
+        action: "REPORT_STATUS_CHANGED", details: `${currentReport.status} -> ${status}` } });
+      return tx.report.findUnique({ where: { id }, include: { assignedTo: { select: { id: true, name: true, username: true } } } });
+    });
+    if (!updatedReport) return NextResponse.json({ success: false, message: "La alerta cambió en otra terminal. Actualizá e intentá nuevamente." }, { status: 409 });
         try {
       await syncOperationalIncidentFromReport(updatedReport);
     } catch (error) {
@@ -1177,7 +1179,6 @@ export async function PATCH(
       );
     }
 
-    await audit(actor, "REPORT_STATUS_CHANGED", `${currentReport.status} -> ${status}`, id);
 
     return NextResponse.json(
       {

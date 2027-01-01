@@ -18,7 +18,7 @@ export function localManifest(id: string): MetadataRoute.Manifest | null {
     id: base,
     name,
     short_name: name,
-    description: `${name} · Red comunitaria Alerta Otamendi`,
+    description: `${name} · Red comunitaria Alerta OTAM`,
     start_url: `${base}?abrir=1`,
     scope: "/",
     display: "standalone",

@@ -47,7 +47,7 @@ export default function LocalityInstaller() {
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-red-600 text-3xl">🚨</div>
         <p className="mt-5 text-center text-xs font-black uppercase tracking-[0.2em] text-red-400">Instalación personalizada</p>
         <h1 className="mt-2 text-center text-3xl font-black">Tu localidad, tu ícono</h1>
-        <p className="mt-3 text-center text-sm leading-6 text-slate-400">Elegí dónde vivís para instalarla como “Alerta Balcarce”, “Alerta Miramar” o el nombre correspondiente. Dentro seguirá funcionando Alerta Otamendi.</p>
+        <p className="mt-3 text-center text-sm leading-6 text-slate-400">Elegí dónde vivís para instalarla como “Alerta Balcarce”, “Alerta Miramar” o el nombre correspondiente. Dentro seguirá funcionando Alerta OTAM.</p>
 
         <label className="mt-6 block text-sm font-bold">Provincia
           <select value={province} onChange={(e) => setProvince(e.target.value)} className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-950 p-3">

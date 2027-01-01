@@ -59,7 +59,7 @@ export default function AdminLoginPage() {
         </p>
 
         <h1 className="mt-2 text-center text-3xl font-black tracking-tight">
-          ALERTA OTAMENDI
+          ALERTA OTAM
         </h1>
 
         <p className="mt-2 text-center text-sm text-slate-400">

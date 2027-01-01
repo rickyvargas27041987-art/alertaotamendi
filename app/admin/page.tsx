@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { connectionStatus, needsReview, reconcileAlerts, reportPriority } from "@/lib/monitorReliability.mjs";
 import PersonPatternAlerts from "../components/PersonPatternAlerts";
 import OperationalStatistics from "../components/OperationalStatistics";
 import OperationalAccessPanel from "../components/OperationalAccessPanel";
@@ -133,27 +134,6 @@ function routedServices(category: string) {
 }
 
 
-function esCritica(category: string) {
-  return category === "Emergencia" || category === "Delito / Robo";
-}
-
-function esAlta(category: string) {
-  return category === "Accidente" || category === "Incendio";
-}
-
-function esNormal(category: string) {
-  return category === "Vehículo sospechoso" || category === "Persona sospechosa" || category === "Defensa Civil";
-}
-
-function reportPriority(report: Report): "critical" | "high" | "medium" | "low" {
-  if (report.aiPriority === "critical" || report.aiPriority === "high" || report.aiPriority === "medium" || report.aiPriority === "low") {
-    return report.aiPriority;
-  }
-  if (esCritica(report.category)) return "critical";
-  if (esAlta(report.category)) return "high";
-  return "low";
-}
-
 function esActiva(status: string) {
   return !["resuelta", "descartada"].includes(status);
 }
@@ -239,8 +219,12 @@ const [relatedSearch, setRelatedSearch] = useState<RelatedSearchResult | null>(n
 const [aiError, setAiError] = useState<string | null>(null);
   const [openActionsId, setOpenActionsId] = useState<number | null>(null);
   const [mapPeriod, setMapPeriod] = useState("1h");
-  const [alertaNueva, setAlertaNueva] = useState<Report | null>(null);
-  const [alertasCriticasPendientes, setAlertasCriticasPendientes] = useState<number[]>([]);
+  const [alertQueue, setAlertQueue] = useState<number[]>([]);
+  const previousPriorities = useRef(new Map<number, number>());
+  const alertasSinRevisar = useMemo(() => reports.filter(needsReview).map(r => r.id), [reports]);
+  const alertaNueva = reports.find(r => r.id === alertQueue[0]) ?? null;
+  const activeAlertId = alertaNueva?.id;
+  const activeAlertPriority = alertaNueva ? reportPriority(alertaNueva) : "low";
   const [now, setNow] = useState(new Date());
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [search, setSearch] = useState("");
@@ -274,7 +258,7 @@ const [aiError, setAiError] = useState<string | null>(null);
   const [deskPanel, setDeskPanel] = useState<"priority" | "reports" | "vehicles" | "users">("priority");
   const [operationLoading, setOperationLoading] = useState(false);
   const [timeline, setTimeline] = useState<Array<{ id: number | string; actorName: string; action: string; details: string | null; createdAt: string }>>([]);
-  const isInstitutional = currentUser?.role === "INSTITUTIONAL";
+  const isInstitutional = !currentUser || currentUser.role === "INSTITUTIONAL";
 
   const [mapFocusTarget, setMapFocusTarget] = useState<{
     latitude: number;
@@ -283,47 +267,55 @@ const [aiError, setAiError] = useState<string | null>(null);
     key: number;
   } | null>(null);
 
-  const ultimaAlertaIdRef = useRef<number | null>(null);
+  const reportRequest = useRef<Promise<void> | null>(null);
+  const mutationRevision = useRef(0);
+  const [connectionFailed, setConnectionFailed] = useState(false);
+  const connection = connectionStatus(lastUpdated?.getTime() ?? null, connectionFailed, now.getTime());
+  const selectedRequest = useRef(0);
+  const selectedIdRef = useRef<number | null>(null);
   const mapSectionRef = useRef<HTMLDivElement | null>(null);
 
-  async function loadReports() {
-    try {
-      const response = await fetch("/api/reports", { cache: "no-store" });
-      const data = await response.json();
-
-      if (!data.success || !Array.isArray(data.reports)) return;
-
-      const nuevosReportes: Report[] = data.reports;
-      const masReciente = nuevosReportes[0];
-
-      if (masReciente) {
-        if (
-          ultimaAlertaIdRef.current !== null &&
-          masReciente.id !== ultimaAlertaIdRef.current
-        ) {
-          // La IA decide la intensidad operativa. Reportes de prioridad media o superior
-          // generan aviso en el Centro; los de prioridad baja quedan visibles sin alarma.
-          if (reportPriority(masReciente) !== "low") {
-            setAlertaNueva(masReciente);
-          }
-
-          if (reportPriority(masReciente) === "critical") {
-            setAlertasCriticasPendientes((prev) =>
-              prev.includes(masReciente.id) ? prev : [...prev, masReciente.id]
-            );
-          }
+  function loadReports(): Promise<void> {
+    if (!currentUser) return Promise.resolve();
+    if (reportRequest.current) return reportRequest.current;
+    const previous = previousPriorities.current;
+    const revision = mutationRevision.current;
+    const task = (async () => {
+      try {
+        const response = await fetch("/api/reports?monitor=1", { cache: "no-store", signal: AbortSignal.timeout(12000) });
+        if (response.status === 401) {
+          setReports([]);
+          setAlertQueue([]);
+          window.location.href = "/admin/login";
+          throw new Error("Sesión vencida");
         }
-
-        ultimaAlertaIdRef.current = masReciente.id;
+        const data = await response.json();
+        if (!response.ok || !data.success || !Array.isArray(data.reports)) throw new Error("Respuesta de monitoreo inválida");
+        if (revision !== mutationRevision.current) return;
+        const incoming: Report[] = data.reports;
+        const { next } = reconcileAlerts(incoming, previous, []);
+        previousPriorities.current = next;
+        if (currentUser && currentUser.role !== "INSTITUTIONAL") {
+          setAlertQueue(queue => reconcileAlerts(incoming, previous, queue).queue);
+        }
+        setReports(incoming);
+        setSelectedReport(current => current ? incoming.find(r => r.id === current.id) ?? null : null);
+        setLastUpdated(new Date());
+        setConnectionFailed(false);
+      } catch (error) {
+        setConnectionFailed(true);
+        console.error("Error cargando reportes:", error);
+      } finally {
+        setLoading(false);
+        reportRequest.current = null;
       }
+    })();
+    reportRequest.current = task;
+    return task;
+  }
 
-      setReports(nuevosReportes);
-      setLastUpdated(new Date());
-    } catch (error) {
-      console.error("Error cargando reportes:", error);
-    } finally {
-      setLoading(false);
-    }
+  function dismissCurrentAlert() {
+    setAlertQueue(queue => queue.filter(id => id !== activeAlertId));
   }
 
   async function loadVehicleWatches() {
@@ -445,9 +437,9 @@ const [aiError, setAiError] = useState<string | null>(null);
         return;
       }
 
-      if (selectedReport?.id === id) {
-        setSelectedReport((prev) => (prev ? { ...prev, status } : prev));
-      }
+      mutationRevision.current++;
+      setSelectedReport(prev => prev?.id === id ? { ...prev, ...data.report } : prev);
+      setReports(prev => prev.map(r => r.id === id ? { ...r, ...data.report } : r));
 
       await loadReports();
     } catch (error) {
@@ -459,8 +451,24 @@ const [aiError, setAiError] = useState<string | null>(null);
   }
 
   useEffect(() => {
-    fetch("/api/admin/me", { cache: "no-store" }).then(r => r.json()).then(d => { if (d.success) setCurrentUser(d.user); }).catch(() => {});
-  }, []);
+    if (currentUser) return;
+    let stopped = false;
+    let timer: number | undefined;
+    const identify = async () => {
+      try {
+        const response = await fetch("/api/admin/me", { cache: "no-store", signal: AbortSignal.timeout(12000) });
+        if (stopped) return;
+        if (response.status === 401) { window.location.href = "/admin/login"; return; }
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error("Sesión no disponible");
+        if (!stopped) setCurrentUser(data.user);
+      } catch {
+        if (!stopped) { setConnectionFailed(true); timer = window.setTimeout(identify, 5000); }
+      }
+    };
+    void identify();
+    return () => { stopped = true; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [currentUser]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -476,7 +484,7 @@ const [aiError, setAiError] = useState<string | null>(null);
   }, []);
 
   useEffect(() => {
-    if (!alertaNueva) return;
+    if (!activeAlertId) return;
 
     const AudioContextClass =
       window.AudioContext ||
@@ -502,7 +510,7 @@ const [aiError, setAiError] = useState<string | null>(null);
       oscillator.stop(audioContext.currentTime + start + duration);
     };
 
-    const priority = reportPriority(alertaNueva);
+    const priority = activeAlertPriority;
     if (priority === "critical") {
       sonar(900, 0, 0.28); sonar(900, 0.34, 0.28); sonar(1150, 0.68, 0.42); sonar(1150, 1.18, 0.42);
     } else if (priority === "high") {
@@ -511,23 +519,23 @@ const [aiError, setAiError] = useState<string | null>(null);
       sonar(650, 0, 0.22);
     }
 
+    const cleanup = window.setTimeout(() => { if (audioContext.state !== "closed") void audioContext.close(); }, 2000);
     return () => {
-      void audioContext.close();
+      window.clearTimeout(cleanup);
+      if (audioContext.state !== "closed") void audioContext.close();
     };
-  }, [alertaNueva]);
+  }, [activeAlertId, activeAlertPriority]);
 
   async function handleLogout() {
     await fetch("/api/admin/logout", { method: "POST" });
     window.location.href = "/admin/login";
   }
 
-  function marcarCriticaComoRevisada(report: Report) {
-    if (!esCritica(report.category)) return;
-    setAlertasCriticasPendientes((prev) => prev.filter((id) => id !== report.id));
-  }
-
  function openReport(report: Report) {
-  marcarCriticaComoRevisada(report);
+  const request = ++selectedRequest.current;
+  selectedIdRef.current = report.id;
+  setAiLoading(false);
+  setAddressLoading(false);
   setSelectedReport(report);
   setRelatedSearch(null);
   setAiError(null);
@@ -539,7 +547,7 @@ const [aiError, setAiError] = useState<string | null>(null);
   if (!isInstitutional && report.aiAnalyzed && report.aiCategory && report.aiPriority && report.aiSummary && report.aiConfidence !== null && report.aiConfidence !== undefined) {
     setAiResult({
       category: report.aiCategory,
-      priority: report.aiPriority as AiAnalysisResult["priority"],
+      priority: reportPriority(report),
       summary: report.aiSummary,
       confidence: report.aiConfidence,
       possibleSpam: Boolean(report.aiPossibleSpam),
@@ -556,17 +564,18 @@ const [aiError, setAiError] = useState<string | null>(null);
     setAddressLoading(true);
     fetch(`/api/reverse-geocode?lat=${encodeURIComponent(report.latitude)}&lon=${encodeURIComponent(report.longitude)}`, { cache: "no-store" })
       .then((r) => r.json())
-      .then((data) => { if (data.success) setSelectedAddress(data); })
+      .then((data) => { if (request === selectedRequest.current && data.success) setSelectedAddress(data); })
       .catch(() => {})
-      .finally(() => setAddressLoading(false));
+      .finally(() => { if (request === selectedRequest.current) setAddressLoading(false); });
   }
 }
 
   async function loadReportOperations(reportId: number) {
+    const request = selectedRequest.current;
     try {
       const response = await fetch(`/api/admin/report-operations?reportId=${reportId}`, { cache: "no-store" });
       const data = await response.json();
-      if (response.ok && data.success) setTimeline(Array.isArray(data.timeline) ? data.timeline : []);
+      if (request === selectedRequest.current && selectedIdRef.current === reportId && response.ok && data.success) setTimeline(Array.isArray(data.timeline) ? data.timeline : []);
     } catch (error) {
       console.error("No se pudo cargar la línea de tiempo:", error);
     }
@@ -585,7 +594,10 @@ const [aiError, setAiError] = useState<string | null>(null);
         window.alert(data.error || "No se pudo completar la operación.");
         return;
       }
+      mutationRevision.current++;
       setSelectedReport((previous) => previous?.id === reportId ? { ...previous, ...data.report } : previous);
+      setReports(previous => previous.map(r => r.id === reportId ? { ...r, ...data.report } : r));
+      if (action !== "release") setAlertQueue(q => q.filter(id => id !== reportId));
       await Promise.all([loadReports(), loadReportOperations(reportId)]);
     } catch (error) {
       console.error(error);
@@ -596,6 +608,7 @@ const [aiError, setAiError] = useState<string | null>(null);
   }
 
   async function analyzeReportWithAi(reportId: number) {
+  const request = selectedRequest.current;
   try {
     setAiLoading(true);
     setAiError(null);
@@ -613,6 +626,7 @@ const [aiError, setAiError] = useState<string | null>(null);
     });
 
     const data = await response.json();
+    if (request !== selectedRequest.current) return;
 
     if (!response.ok || !data.success) {
       setAiError(
@@ -625,8 +639,9 @@ const [aiError, setAiError] = useState<string | null>(null);
     setRelatedSearch(data.relatedSearch ?? null);
 
     if (data.report) {
+      mutationRevision.current++;
       setSelectedReport((prev) =>
-        prev
+        prev?.id === reportId
           ? {
               ...prev,
               ...data.report,
@@ -647,9 +662,9 @@ const [aiError, setAiError] = useState<string | null>(null);
     }
   } catch (error) {
     console.error(error);
-    setAiError("Error de conexión al analizar el reporte.");
+    if (request === selectedRequest.current) setAiError("Error de conexión al analizar el reporte.");
   } finally {
-    setAiLoading(false);
+    if (request === selectedRequest.current) setAiLoading(false);
   }
 }
   function highlightInProjection(report: Report) {
@@ -679,6 +694,8 @@ const [aiError, setAiError] = useState<string | null>(null);
       });
     }
 
+    selectedRequest.current++;
+    selectedIdRef.current = null;
     setSelectedReport(null);
     window.setTimeout(() => {
       mapSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -708,9 +725,9 @@ const [aiError, setAiError] = useState<string | null>(null);
       inAnalysis: reports.filter((r) => r.status === "en_analisis").length,
       verified: reports.filter((r) => r.status === "verificada").length,
       resolved: reports.filter((r) => r.status === "resuelta").length,
-      critical: reports.filter((r) => esActiva(r.status) && esCritica(r.category)).length,
-      high: reports.filter((r) => esActiva(r.status) && esAlta(r.category)).length,
-      normal: reports.filter((r) => esActiva(r.status) && esNormal(r.category)).length,
+      critical: reports.filter((r) => esActiva(r.status) && reportPriority(r) === "critical").length,
+      high: reports.filter((r) => esActiva(r.status) && reportPriority(r) === "high").length,
+      normal: reports.filter((r) => esActiva(r.status) && ["medium", "low"].includes(reportPriority(r))).length,
       unassignedJurisdiction: reports.filter((r) => !r.province || !r.district).length,
     };
   }, [reports]);
@@ -720,6 +737,8 @@ const [aiError, setAiError] = useState<string | null>(null);
       [...reports]
         .filter((r) => esActiva(r.status))
         .sort((a, b) => {
+          const review = Number(needsReview(b)) - Number(needsReview(a));
+          if (review) return review;
           const pa = PRIORIDAD_ESTADO[a.status] ?? 99;
           const pb = PRIORIDAD_ESTADO[b.status] ?? 99;
           if (pa !== pb) return pa - pb;
@@ -766,7 +785,7 @@ const [aiError, setAiError] = useState<string | null>(null);
 
     return reports.filter((report) => {
       if (emergencyMode && !["critical", "high"].includes(reportPriority(report))) return false;
-      if (onlyUnreviewed && !alertasCriticasPendientes.includes(report.id)) return false;
+      if (onlyUnreviewed && !alertasSinRevisar.includes(report.id)) return false;
       if (onlyUnassignedJurisdiction && report.province && report.district) return false;
       if (statusFilter !== "todos" && report.status !== statusFilter) return false;
       if (categoryFilter !== "todas" && report.category !== categoryFilter) return false;
@@ -783,7 +802,7 @@ const [aiError, setAiError] = useState<string | null>(null);
         (report.description ?? "").toLowerCase().includes(term)
       );
     });
-  }, [reports, search, statusFilter, categoryFilter, onlyUnreviewed, onlyUnassignedJurisdiction, alertasCriticasPendientes, emergencyMode]);
+  }, [reports, search, statusFilter, categoryFilter, onlyUnreviewed, onlyUnassignedJurisdiction, alertasSinRevisar, emergencyMode]);
 
   const historyReports = useMemo(() => {
     const term = historySearch.trim().toLowerCase();
@@ -863,7 +882,7 @@ const [aiError, setAiError] = useState<string | null>(null);
             
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-white/60">
-                Nueva alerta recibida
+                Alerta por revisar · #{alertaNueva.id} · {alertQueue.length} en cola
               </p>
               <span className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-bold ${alertVisual.badge}`}>
                 {alertVisual.label}
@@ -876,7 +895,7 @@ const [aiError, setAiError] = useState<string | null>(null);
               </p>
             </div>
             <button
-              onClick={() => setAlertaNueva(null)}
+              onClick={dismissCurrentAlert} title="Cerrar aviso visual sin marcar como revisada"
               className="rounded-lg bg-black/20 px-3 py-2 text-sm font-bold hover:bg-black/30"
             >
               ✕
@@ -885,7 +904,7 @@ const [aiError, setAiError] = useState<string | null>(null);
           <button
             onClick={() => {
               openReport(alertaNueva);
-              setAlertaNueva(null);
+              dismissCurrentAlert();
             }}
             className="mt-3 w-full rounded-xl bg-white/10 px-4 py-3 font-bold hover:bg-white/20"
           >
@@ -906,7 +925,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                 Centro de monitoreo
               </p>
               <h1 className="text-lg font-black tracking-tight">
-                ALERTA OTAMENDI
+                ALERTA OTAM
               </h1>
             </div>
           </div>
@@ -994,20 +1013,20 @@ const [aiError, setAiError] = useState<string | null>(null);
         </header>
 
         <section aria-label="Resumen operativo" className="monitor-summary">
-          <div className="monitor-metric border-red-500/40 bg-red-950/35 text-red-200" title="Emergencias y hurto/robo activos">
+          <div className="monitor-metric border-red-500/40 bg-red-950/35 text-red-200" title="Prioridad crítica activa">
             <span>🔴 Críticas</span><strong>{totals.critical}</strong>
-            {alertasCriticasPendientes.length > 0 && (
-              <button onClick={() => { resetDeskReportFilters(); setOnlyUnreviewed(true); showDeskReports(); }} className="rounded-lg bg-red-600 px-2 py-1 text-white font-bold">{alertasCriticasPendientes.length} sin revisar</button>
-            )}
           </div>
           <div className="monitor-metric border-orange-500/30 bg-orange-950/25 text-orange-200" title="Accidentes e incendios activos"><span>🟠 Altas</span><strong>{totals.high}</strong></div>
           <div className="monitor-metric border-yellow-500/30 bg-yellow-950/20 text-yellow-200" title="Alertas normales activas"><span>🟡 Normales</span><strong>{totals.normal}</strong></div>
           <button onClick={() => { resetDeskReportFilters(); setStatusFilter("pendiente"); showDeskReports(); }} className="monitor-metric border-slate-700 bg-slate-900 text-orange-200 hover:bg-slate-800"><span>Pendientes</span><strong>{totals.pending}</strong></button>
+          {alertasSinRevisar.length > 0 && (
+              <button onClick={() => { resetDeskReportFilters(); setOnlyUnreviewed(true); showDeskReports(); }} className="rounded-lg bg-red-600 px-2 py-1 text-white font-bold">{alertasSinRevisar.length} sin revisar</button>
+            )}
           <button onClick={() => { resetDeskReportFilters(); setStatusFilter("en_analisis"); showDeskReports(); }} className="monitor-metric border-slate-700 bg-slate-900 text-blue-200 hover:bg-slate-800"><span>En análisis</span><strong>{totals.inAnalysis}</strong></button>
           {currentUser?.role === "ADMIN" && totals.unassignedJurisdiction > 0 && (
             <button onClick={() => { resetDeskReportFilters(); setOnlyUnassignedJurisdiction(!onlyUnassignedJurisdiction); showDeskReports(); }} aria-pressed={onlyUnassignedJurisdiction} className={`monitor-metric border-amber-500/40 text-amber-100 ${onlyUnassignedJurisdiction ? "bg-amber-800" : "bg-amber-950/35 hover:bg-amber-950/60"}`} title="Revisar alertas sin jurisdicción"><span>⚠ Sin jurisdicción</span><strong>{totals.unassignedJurisdiction}</strong></button>
           )}
-          <div className="monitor-sync" title="Actualización automática: 3 segundos"><span className="text-emerald-400 font-semibold">● EN LÍNEA</span><span className="text-slate-400">{lastUpdated ? lastUpdated.toLocaleTimeString("es-AR") : "—"}</span></div>
+          <div className="monitor-sync" title="Actualización automática: 3 segundos"><span role="status" className={connection === "online" ? "text-emerald-400 font-semibold" : "text-amber-300 font-bold"}>{connection === "online" ? "● EN LÍNEA" : connection === "connecting" ? "● CONECTANDO" : "⚠ SIN SINCRONIZACIÓN"}</span><span className="text-slate-400">{lastUpdated ? lastUpdated.toLocaleTimeString("es-AR") : "—"}</span></div>
         </section>
         <div className={`monitor-workspace ${operationalView ? "monitor-workspace-expanded" : ""}`}>
           <div ref={mapSectionRef} className="monitor-map min-w-0 rounded-2xl border border-slate-800 bg-slate-900/60">
@@ -1091,7 +1110,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                       {report.description || "Información general disponible en la vista institucional."}
                     </p>
 
-                    {alertasCriticasPendientes.includes(report.id) && (
+                    {alertasSinRevisar.includes(report.id) && (
                       <span className="mt-2 inline-flex rounded-full bg-red-600 px-2 py-1 text-[11px] font-black animate-pulse">
                         SIN REVISAR
                       </span>
@@ -1331,10 +1350,10 @@ const [aiError, setAiError] = useState<string | null>(null);
                             reportPriority(report) === "medium" ? "bg-yellow-500 text-black" :
                             "bg-emerald-700 text-white"
                           }`}>
-                            IA {reportPriority(report) === "critical" ? "CRÍTICA" : reportPriority(report) === "high" ? "ALTA" : reportPriority(report) === "medium" ? "MEDIA" : "BAJA"}
+                            PRIORIDAD {reportPriority(report) === "critical" ? "CRÍTICA" : reportPriority(report) === "high" ? "ALTA" : reportPriority(report) === "medium" ? "MEDIA" : "BAJA"}
                           </span>
                         )}
-                        {alertasCriticasPendientes.includes(report.id) && (
+                        {alertasSinRevisar.includes(report.id) && (
                           <span className="rounded-full bg-red-600 px-2 py-1 text-[10px] font-black animate-pulse">SIN REVISAR</span>
                         )}
                         {report.assignedTo && (
@@ -1591,6 +1610,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                       <p className="mt-1 font-bold text-white">
                         {selectedReport.assignedTo ? `Atendida por ${selectedReport.assignedTo.name}` : "Alerta todavía sin asignar"}
                       </p>
+                      {selectedReport.acknowledgedAt && <p className="mt-1 text-xs text-emerald-300">Revisada: {formatDate(selectedReport.acknowledgedAt)}</p>}
                       {selectedReport.assignedAt && <p className="mt-1 text-xs text-slate-400">Asignada {relativeTime(selectedReport.assignedAt)}</p>}
                     </div>
                     {selectedReport.assignedTo ? (
@@ -1621,7 +1641,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                       <div key={event.id} className="relative rounded-xl bg-slate-950 p-3">
                         <span className="absolute -left-[23px] top-4 h-3 w-3 rounded-full border-2 border-violet-300 bg-slate-950" />
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <b className="text-sm text-slate-200">{event.action === "REPORT_CREATED" ? "Alerta recibida" : event.action === "REPORT_CLAIMED" ? "Operador asignado" : event.action === "REPORT_STATUS_CHANGED" ? "Estado actualizado" : event.action === "REPORT_RELEASED" ? "Alerta liberada" : "Actividad registrada"}</b>
+                          <b className="text-sm text-slate-200">{event.action === "REPORT_CREATED" ? "Alerta recibida" : event.action === "REPORT_CLAIMED" ? "Operador asignado" : event.action === "REPORT_STATUS_CHANGED" ? "Estado actualizado" : event.action === "REPORT_ACKNOWLEDGED" ? "Alerta revisada" : event.action === "REPORT_RELEASED" ? "Alerta liberada" : "Actividad registrada"}</b>
                           <span className="text-[11px] text-slate-500">{formatDate(event.createdAt)}</span>
                         </div>
                         <p className="mt-1 text-xs text-slate-400">{event.details || event.actorName} · {event.actorName}</p>

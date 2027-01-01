@@ -104,7 +104,7 @@ export default function MapaPublicoPage() {
             </button>
 
             <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-red-400">
-              Alerta Otamendi
+              Alerta OTAM
             </p>
 
             <h1 className="mt-1 text-3xl font-black">🗺️ Mapa comunitario</h1>

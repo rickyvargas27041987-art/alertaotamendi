@@ -43,7 +43,7 @@ export async function GET(request: Request) {
       : "https://alertaotamendi.vercel.app");
 
   const payload = {
-    reason: "Alerta Otamendi - PRUEBA suscripción mensual",
+    reason: "Alerta OTAM - PRUEBA suscripción mensual",
     auto_recurring: {
       frequency: 1,
       frequency_type: "months",

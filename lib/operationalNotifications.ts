@@ -116,10 +116,10 @@ function operationalTitle(
   preventive: boolean
 ) {
   if (preventive) {
-    return "⚠️ Alerta Otamendi · Patrón preventivo";
+    return "⚠️ Alerta OTAM · Patrón preventivo";
   }
 
-  return `🚨 Alerta Otamendi · ${displayCategory(
+  return `🚨 Alerta OTAM · ${displayCategory(
     report.category
   )}`;
 }

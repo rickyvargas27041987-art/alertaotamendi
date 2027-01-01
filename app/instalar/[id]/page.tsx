@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: name,
     applicationName: name,
-    description: `${name} · Red comunitaria Alerta Otamendi`,
+    description: `${name} · Red comunitaria Alerta OTAM`,
     manifest: `/instalar/${id}/manifest.webmanifest`,
     appleWebApp: { capable: true, title: name, statusBarStyle: "black-translucent" },
     icons: { apple: [{ url: `/instalar/${id}/icono?size=180`, sizes: "180x180", type: "image/png" }] },

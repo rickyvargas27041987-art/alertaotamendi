@@ -1,5 +1,5 @@
 /* =========================================================
-   ALERTA OTAMENDI
+   ALERTA OTAM
    SERVICE WORKER - NOTIFICACIONES PUSH
 ========================================================= */
 
@@ -32,7 +32,7 @@ self.addEventListener("push", (event) => {
       : {};
   } catch {
     data = {
-      title: "🚨 Alerta Otamendi",
+      title: "🚨 Alerta OTAM",
 
       body: event.data
         ? event.data.text()
@@ -46,7 +46,7 @@ self.addEventListener("push", (event) => {
 
   const title =
     data.title ||
-    "🚨 Alerta Otamendi";
+    "🚨 Alerta OTAM";
 
   const body =
     data.body ||
@@ -78,7 +78,7 @@ self.addEventListener("push", (event) => {
    *
    * Así una alerta importante nunca se pierde
    * simplemente porque el usuario tenga abierta
-   * otra pantalla de Alerta Otamendi.
+   * otra pantalla de Alerta OTAM.
    */
 
   event.waitUntil(
@@ -229,7 +229,7 @@ self.addEventListener(
             windowClients
           ) => {
             /*
-             * Si Alerta Otamendi ya está abierta,
+             * Si Alerta OTAM ya está abierta,
              * reutilizamos esa ventana.
              */
 

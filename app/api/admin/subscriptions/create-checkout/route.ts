@@ -47,7 +47,7 @@ export async function POST(request: Request) {
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(15000),
       body: JSON.stringify({
-        reason: `Alerta Otamendi - ${plan === "MONTHLY" ? "Mensual" : "Anual"} - ${user.name}`,
+        reason: `Alerta OTAM - ${plan === "MONTHLY" ? "Mensual" : "Anual"} - ${user.name}`,
         external_reference: `monitor-user-${userId}`,
         payer_email: user.billingEmail,
         auto_recurring: recurringTerms(plan, cents),

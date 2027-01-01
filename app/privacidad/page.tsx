@@ -9,12 +9,12 @@ export default function PoliticaPrivacidad() {
         lineHeight: 1.6,
       }}
     >
-      <h1>Política de Privacidad – Alerta Otamendi</h1>
+      <h1>Política de Privacidad – Alerta OTAM</h1>
 
       <p>Última actualización: 16 de septiembre de 2026</p>
 
       <p>
-        Alerta Otamendi es una aplicación de alertas ciudadanas cuyo objetivo es
+        Alerta OTAM es una aplicación de alertas ciudadanas cuyo objetivo es
         facilitar el reporte y la visualización de situaciones de interés para
         la comunidad.
       </p>
@@ -22,7 +22,7 @@ export default function PoliticaPrivacidad() {
       <h2>Información que puede utilizar la aplicación</h2>
 
       <p>
-        Para brindar sus funciones, Alerta Otamendi puede solicitar o procesar
+        Para brindar sus funciones, Alerta OTAM puede solicitar o procesar
         información como ubicación geográfica, descripción de reportes,
         fotografías, videos, audios e información técnica necesaria para el
         funcionamiento de las notificaciones.
@@ -47,7 +47,7 @@ export default function PoliticaPrivacidad() {
       <h2>Notificaciones</h2>
 
       <p>
-        Alerta Otamendi puede utilizar notificaciones para informar sobre
+        Alerta OTAM puede utilizar notificaciones para informar sobre
         situaciones relevantes, alertas cercanas y otros avisos relacionados
         con las funciones de la aplicación.
       </p>
@@ -56,7 +56,7 @@ export default function PoliticaPrivacidad() {
 
       <p>
         La información recibida se utiliza para proporcionar y mejorar las
-        funciones de Alerta Otamendi, organizar reportes, mostrar información
+        funciones de Alerta OTAM, organizar reportes, mostrar información
         relevante en el mapa y generar avisos relacionados con situaciones
         reportadas.
       </p>
@@ -119,7 +119,7 @@ export default function PoliticaPrivacidad() {
       <h2>Emergencias</h2>
 
       <p>
-        Alerta Otamendi no reemplaza al 911, Policía, Bomberos, servicios
+        Alerta OTAM no reemplaza al 911, Policía, Bomberos, servicios
         médicos de emergencia ni a ningún organismo oficial. Ante una
         emergencia o peligro inmediato, deben utilizarse los servicios
         oficiales correspondientes.
@@ -143,13 +143,13 @@ export default function PoliticaPrivacidad() {
       <h2>Contacto</h2>
 
       <p>
-        Para consultas relacionadas con privacidad o con Alerta Otamendi,
+        Para consultas relacionadas con privacidad o con Alerta OTAM,
         puede utilizar los medios de contacto oficiales publicados por el
         proyecto.
       </p>
 
       <p>
-        <strong>Alerta Otamendi</strong>
+        <strong>Alerta OTAM</strong>
         <br />
         Argentina
       </p>

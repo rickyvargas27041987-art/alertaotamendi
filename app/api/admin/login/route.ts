@@ -21,6 +21,7 @@ export async function POST(request: Request) {
     const sessionSecret = process.env.ADMIN_SESSION_SECRET;
     if ((!cleanUsername || cleanUsername === "admin") && adminPassword && sessionSecret && cleanPassword === adminPassword) {
       const response = NextResponse.json({ success: true, role: "ADMIN", legacy: true });
+      response.cookies.delete(monitorSessionCookie.name);
       response.cookies.set("admin_session", createLegacyAdminToken(sessionSecret), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", maxAge: 60 * 60 * 8, path: "/" });
       return response;
     }
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
     const { token } = await createUserSession(user.id);
     await prisma.monitoringUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     const response = NextResponse.json({ success: true, role: user.role, name: user.name });
+    response.cookies.delete("admin_session");
     response.cookies.set(monitorSessionCookie.name, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", maxAge: monitorSessionCookie.maxAge, path: "/" });
     return response;
   } catch (error) {

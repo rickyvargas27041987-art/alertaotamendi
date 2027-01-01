@@ -306,7 +306,7 @@ export default function Home() {
 
     if (!notificationsAllowed) {
       throw new Error(
-        "Las notificaciones están desactivadas para Alerta Otamendi en Android."
+        "Las notificaciones están desactivadas para Alerta OTAM en Android."
       );
     }
 
@@ -1040,7 +1040,7 @@ export default function Home() {
                 <p className="text-xs font-bold uppercase tracking-wider text-red-300">
                   Información
                 </p>
-                <h2 className="mt-1 text-2xl font-black">🚨 Alerta Otamendi</h2>
+                <h2 className="mt-1 text-2xl font-black">🚨 Alerta OTAM</h2>
                 <p className="mt-1 text-sm text-slate-400">
                   Plataforma de prevención, información y alertas comunitarias disponible para cualquier localidad de Argentina.
                 </p>
@@ -1057,7 +1057,7 @@ export default function Home() {
 
             <div className="mt-5 space-y-3 text-sm leading-5 text-slate-300">
               <div className="rounded-2xl border border-red-500/20 bg-red-950/20 p-3">
-                <p className="font-bold text-white">🤝 ¿Qué es Alerta Otamendi?</p>
+                <p className="font-bold text-white">🤝 ¿Qué es Alerta OTAM?</p>
                 <p className="mt-1">Es una plataforma de prevención y alertas comunitarias que puede utilizarse en cualquier localidad de Argentina. Permite informar situaciones, consultar lo que ocurre cerca, recibir avisos importantes y acceder a servicios útiles según la ubicación del usuario.</p>
               </div>
 
@@ -1115,7 +1115,7 @@ export default function Home() {
 
               <div className="rounded-2xl border border-sky-500/25 bg-sky-950/20 p-3">
                 <p className="font-bold text-sky-200">🖥️ Centro de Monitoreo y gestión operativa</p>
-                <p className="mt-1 text-slate-300">Alerta Otamendi puede complementarse con un Centro de Monitoreo para municipios y organismos como Policía, Bomberos, Defensa Civil y áreas de emergencia. El sistema permite visualizar reportes en un mapa operativo, gestionar estados y prioridades, trabajar por jurisdicción y consultar estadísticas para apoyar la toma de decisiones.</p>
+                <p className="mt-1 text-slate-300">Alerta OTAM puede complementarse con un Centro de Monitoreo para municipios y organismos como Policía, Bomberos, Defensa Civil y áreas de emergencia. El sistema permite visualizar reportes en un mapa operativo, gestionar estados y prioridades, trabajar por jurisdicción y consultar estadísticas para apoyar la toma de decisiones.</p>
               </div>
 
               <div className="rounded-2xl border border-violet-500/25 bg-violet-950/20 p-3">
@@ -1131,12 +1131,12 @@ export default function Home() {
 
               <div className="rounded-2xl border border-red-500/30 bg-red-950/30 p-3">
                 <p className="font-bold text-white">☎️ Ante una emergencia</p>
-                <p className="mt-1 text-slate-300">Alerta Otamendi no reemplaza a la Policía, Bomberos, emergencias médicas ni al 911. Si existe peligro inmediato, utilizá los servicios oficiales.</p>
+                <p className="mt-1 text-slate-300">Alerta OTAM no reemplaza a la Policía, Bomberos, emergencias médicas ni al 911. Si existe peligro inmediato, utilizá los servicios oficiales.</p>
               </div>
 
               <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/25 p-3">
                 <p className="font-bold text-emerald-200">🇦🇷 Disponible para cualquier localidad de Argentina</p>
-                <p className="mt-1 text-slate-300">El nombre Alerta Otamendi identifica a la plataforma, pero su funcionamiento no está limitado a Comandante Nicanor Otamendi. La aplicación utiliza la ubicación del teléfono para adaptar reportes, mapa, servicios y avisos a la zona donde se encuentra cada usuario, por lo que puede utilizarse en localidades de todo el país.</p>
+                <p className="mt-1 text-slate-300">El nombre Alerta OTAM identifica a la plataforma, pero su funcionamiento no está limitado a Comandante Nicanor Otamendi. La aplicación utiliza la ubicación del teléfono para adaptar reportes, mapa, servicios y avisos a la zona donde se encuentra cada usuario, por lo que puede utilizarse en localidades de todo el país.</p>
               </div>
             </div>
 
@@ -1581,7 +1581,7 @@ export default function Home() {
           >
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-red-500 text-2xl shadow-lg shadow-red-950/40">🚨</div>
             <div>
-              <h1 className="text-xl font-black tracking-tight">ALERTA OTAMENDI</h1>
+              <h1 className="text-xl font-black tracking-tight">ALERTA OTAM</h1>
               <p className="text-xs text-slate-500">Comunidad conectada</p>
             </div>
           </button>
@@ -2006,7 +2006,7 @@ export default function Home() {
         )}
 
         <footer className="py-8 text-center text-xs text-slate-600">
-          <p>ALERTA OTAMENDI · Comunidad conectada</p>
+          <p>ALERTA OTAM · Comunidad conectada</p>
           <p className="mt-1 text-[9px] tracking-widest text-slate-700">
             RVS DESARROLLADOR
           </p>

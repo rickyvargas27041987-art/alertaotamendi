@@ -53,7 +53,7 @@ export default function InstallationLanding({ id, name, province, launch, childr
         <p className="mt-5 text-xs font-black uppercase tracking-[0.2em] text-red-400">Lista para instalar</p>
         <h1 className="mt-2 text-3xl font-black">{name}</h1>
         <p className="mt-1 text-sm text-slate-400">{province}</p>
-        <p className="mt-4 text-sm leading-6 text-slate-300">Este nombre aparecerá debajo del ícono del celular. Al abrirla, ingresarás a la aplicación habitual de Alerta Otamendi.</p>
+        <p className="mt-4 text-sm leading-6 text-slate-300">Este nombre aparecerá debajo del ícono del celular. Al abrirla, ingresarás a la aplicación habitual de Alerta OTAM.</p>
         {prompt && <button type="button" onClick={() => void install()} disabled={busy} className="mt-5 w-full rounded-2xl bg-red-600 p-4 font-black hover:bg-red-500 disabled:opacity-50">{busy ? "Preparando…" : `Instalar ${name}`}</button>}
         {!prompt && <div className="mt-5 rounded-2xl border border-slate-700 bg-slate-950 p-4 text-left text-sm leading-6 text-slate-300">
           <p className="font-black text-white">Instalación manual</p>

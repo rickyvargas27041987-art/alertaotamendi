@@ -2,13 +2,13 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Alerta Otamendi | Alertas y monitoreo inteligente para toda Argentina",
+  title: "Alerta OTAM | Alertas y monitoreo inteligente para toda Argentina",
   description: "Plataforma nacional de alertas comunitarias con software de monitoreo para municipios, policía, bomberos y Defensa Civil, con estadísticas, análisis y alertas asistidas por IA.",
-  applicationName: "Alerta Otamendi",
+  applicationName: "Alerta OTAM",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
-    title: "Alerta Otamendi",
+    title: "Alerta OTAM",
     statusBarStyle: "black-translucent",
   },
 };

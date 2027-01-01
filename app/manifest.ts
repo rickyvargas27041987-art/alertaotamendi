@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Alerta Otamendi",
-    short_name: "Alerta",
+    name: "Alerta OTAM",
+    short_name: "Alerta OTAM",
     description:
-      "Sistema comunitario de alertas de Comandante Nicanor Otamendi",
+      "Plataforma de alertas comunitarias y monitoreo inteligente",
     start_url: "/",
     scope: "/",
     display: "standalone",

@@ -22,6 +22,8 @@ export type MonitorActor = {
 
 const SESSION_COOKIE = "monitor_session";
 const SESSION_HOURS = 8;
+const SESSION_MS = SESSION_HOURS * 60 * 60 * 1000;
+const RENEW_BEFORE_MS = SESSION_MS / 2;
 
 export function createLegacyAdminToken(secret: string) {
   const payload = Buffer.from(JSON.stringify({
@@ -32,17 +34,17 @@ export function createLegacyAdminToken(secret: string) {
   return `${payload}.${signature}`;
 }
 
-function verifyLegacyAdminToken(token: string, secret: string) {
+function legacyTokenExpiration(token: string, secret: string): number | null {
   try {
     const [payload, signature] = token.split(".");
-    if (!payload || !signature) return false;
+    if (!payload || !signature) return null;
     const expected = createHmac("sha256", secret).update(payload).digest();
     const received = Buffer.from(signature, "base64url");
-    if (expected.length !== received.length || !timingSafeEqual(expected, received)) return false;
+    if (expected.length !== received.length || !timingSafeEqual(expected, received)) return null;
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { exp?: number };
-    return Number.isFinite(data.exp) && Number(data.exp) > Date.now();
+    return Number.isFinite(data.exp) && Number(data.exp) > Date.now() ? Number(data.exp) : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -76,11 +78,15 @@ export async function createUserSession(userId: number) {
   return { token, expiresAt };
 }
 
-export async function getMonitorActor(): Promise<MonitorActor | null> {
+export async function getMonitorActor(renew = false): Promise<MonitorActor | null> {
   const store = await cookies();
   const legacy = store.get("admin_session")?.value;
   const legacySecret = process.env.ADMIN_SESSION_SECRET;
-  if (legacy && legacySecret && verifyLegacyAdminToken(legacy, legacySecret)) {
+  const legacyExpiration = legacy && legacySecret ? legacyTokenExpiration(legacy, legacySecret) : null;
+  if (legacyExpiration && legacySecret) {
+    if (renew && legacyExpiration - Date.now() <= RENEW_BEFORE_MS) {
+      store.set("admin_session", createLegacyAdminToken(legacySecret), { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", maxAge: SESSION_MS / 1000, path: "/" });
+    }
     return { kind: "legacy_admin", id: null, username: "admin", name: "Administrador", role: "ADMIN", organizationType: "MUNICIPAL", zones: [], subscription: { plan: "COURTESY", status: "ACTIVE", endsAt: null, autoRenew: false, mpStatus: null } };
   }
 
@@ -92,6 +98,15 @@ export async function getMonitorActor(): Promise<MonitorActor | null> {
   });
   if (!session || session.expiresAt <= new Date() || !session.user.active) return null;
   if (!subscriptionHasAccess(session.user)) return null;
+  if (renew && session.expiresAt.getTime() - Date.now() <= RENEW_BEFORE_MS) {
+    const now = new Date();
+    const renewed = await prisma.monitorSession.updateMany({
+      where: { tokenHash: hashSessionToken(token), expiresAt: { gt: now } },
+      data: { expiresAt: new Date(now.getTime() + SESSION_MS) },
+    });
+    if (renewed.count !== 1) return null;
+    store.set(SESSION_COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", maxAge: SESSION_MS / 1000, path: "/" });
+  }
   return {
     kind: "user",
     id: session.user.id,
