@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { historyPage, splitReports } from "@/lib/citizenHistory.mjs";
 
 type Report = {
   id: number;
@@ -26,88 +27,69 @@ function estadoClass(status: string) {
   return "bg-slate-800 text-slate-300 border-slate-700";
 }
 
+
 export default function MisReportesPage() {
   const [reports, setReports] = useState<Report[]>([]);
   const [loading, setLoading] = useState(true);
-
+  const [error, setError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [tab, setTab] = useState<"active" | "history">("active");
+  const [page, setPage] = useState(1);
   useEffect(() => {
-    async function cargarReportes() {
+    const controller = new AbortController();
+    setLoading(true); setError(false);
+    async function load() {
       try {
-        const ids: number[] = JSON.parse(localStorage.getItem("mis_reportes") || "[]");
-        if (ids.length === 0) return;
-
-        const response = await fetch("/api/reports/mine", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ids }),
-        });
+        const saved = JSON.parse(localStorage.getItem("mis_reportes") || "[]");
+        const ids = Array.isArray(saved) ? [...new Set(saved.filter((id: unknown) => typeof id === "number" && Number.isInteger(id) && id > 0))].slice(-100) : [];
+        if (!ids.length) { setReports([]); return; }
+        const response = await fetch("/api/reports/mine", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }), signal: controller.signal });
         const data = await response.json();
-        if (data.success && Array.isArray(data.reports)) setReports(data.reports);
-      } catch (error) {
-        console.error("Error cargando mis reportes:", error);
-      } finally {
-        setLoading(false);
-      }
+        if (!response.ok || !data.success || !Array.isArray(data.reports)) throw new Error("No se pudieron cargar los reportes");
+        if (controller.signal.aborted) return;
+        const allowed = new Set(ids);
+        const received: Report[] = data.reports.filter((report: Report) => allowed.has(report.id));
+        setReports(received);
+        if (refresh === 0) {
+          const groups = splitReports(received);
+          setTab(groups.active.length || !groups.history.length ? "active" : "history");
+        }
+      } catch { if (!controller.signal.aborted) setError(true); }
+      finally { if (!controller.signal.aborted) setLoading(false); }
     }
+    void load();
+    return () => controller.abort();
+  }, [refresh]);
 
-    void cargarReportes();
-  }, []);
-
-  return (
-    <main className="min-h-screen bg-slate-950 text-white">
-      <div className="mx-auto max-w-2xl px-4 py-6 sm:px-5">
-        <button onClick={() => (window.location.href = "/")} className="mb-5 text-sm font-semibold text-slate-400 hover:text-white">
-          ← Volver al inicio
-        </button>
-
-        <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-red-400">Seguimiento</p>
-        <h1 className="mt-1 text-3xl font-black">📄 Mis reportes</h1>
-        <p className="mt-2 text-sm leading-6 text-slate-400">
-          Consultá el avance de las alertas enviadas desde este dispositivo. No se muestra información de otros vecinos.
-        </p>
-
-        {loading && <div className="mt-6 rounded-2xl bg-slate-900 p-6 text-center text-slate-400">Cargando reportes…</div>}
-
-        {!loading && reports.length === 0 && (
-          <div className="mt-6 rounded-3xl border border-slate-800 bg-slate-900 p-6">
-            <p className="text-lg font-bold">Todavía no hay reportes guardados.</p>
-            <p className="mt-2 text-sm text-slate-400">Las alertas que envíes desde este dispositivo aparecerán acá.</p>
-          </div>
-        )}
-
-        {!loading && reports.length > 0 && (
-          <div className="mt-6 space-y-4">
-            {reports.map((report) => {
-              const analysisReached = ["en_analisis", "verificada", "resuelta"].includes(report.status);
-              const resolvedReached = report.status === "resuelta";
-
-              return (
-                <article key={report.id} className="rounded-3xl border border-slate-800 bg-slate-900 p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Reporte #{report.id}</p>
-                      <h2 className="mt-1 text-lg font-black">{report.category}</h2>
-                      <p className="mt-1 text-xs text-slate-500">{new Date(report.createdAt).toLocaleString("es-AR")}</p>
-                    </div>
-                    <span className={`rounded-full border px-3 py-1 text-xs font-bold ${estadoClass(report.status)}`}>
-                      {estadoTexto(report.status)}
-                    </span>
-                  </div>
-
-                  <div className="mt-5 border-t border-slate-800 pt-4">
-                    <p className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">Estado del reporte</p>
-                    <div className="grid grid-cols-3 gap-2 text-center text-[11px] font-bold">
-                      <div className="rounded-xl bg-yellow-500/15 px-2 py-3 text-yellow-300">✓ Recibido</div>
-                      <div className={`rounded-xl px-2 py-3 ${analysisReached ? "bg-blue-500/15 text-blue-300" : "bg-slate-950 text-slate-600"}`}>🔎 En análisis</div>
-                      <div className={`rounded-xl px-2 py-3 ${resolvedReached ? "bg-emerald-500/15 text-emerald-300" : "bg-slate-950 text-slate-600"}`}>✓ Resuelto</div>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
+  const groups = splitReports(reports);
+  const selected = groups[tab];
+  const current = historyPage(selected, page);
+  function changeTab(next: "active" | "history") { setTab(next); setPage(1); }
+  return <main className="min-h-dvh bg-slate-950 text-white">
+    <div className="mx-auto max-w-2xl px-3 py-3 sm:px-5">
+      <header className="flex items-center gap-3">
+        <a href="/" aria-label="Volver al inicio" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-slate-700 bg-slate-900 text-xl">←</a>
+        <div className="min-w-0 flex-1"><h1 className="text-xl font-black">Mis reportes</h1><p className="text-xs text-slate-400">Enviados desde este dispositivo</p></div>
+        <button disabled={loading} onClick={() => setRefresh(v => v + 1)} className="min-h-11 rounded-xl border border-slate-700 bg-slate-900 px-3 text-xs font-bold disabled:opacity-50">↻ Actualizar</button>
+      </header>
+      <div className="mt-4 grid grid-cols-2 gap-2" aria-label="Estado de reportes">
+        {(["active", "history"] as const).map(t => <button key={t} aria-pressed={tab === t} onClick={() => changeTab(t)} className={`min-h-11 rounded-xl border px-3 text-sm font-bold ${tab === t ? "border-sky-400/60 bg-sky-900/60 text-sky-100" : "border-slate-700 bg-slate-900 text-slate-300"}`}>{t === "active" ? "Activos" : "Historial"} · {groups[t].length}</button>)}
       </div>
-    </main>
-  );
+      {loading && <p role="status" className="mt-4 text-sm text-slate-400">Cargando reportes…</p>}
+      {error && <p role="alert" className="mt-3 rounded-xl border border-amber-500/40 bg-amber-950/40 p-3 text-sm text-amber-100">No pudimos actualizar tus reportes. Reintentá cuando tengas conexión.</p>}
+      {!loading && !error && !selected.length && <div className="mt-3 rounded-xl border border-slate-800 bg-slate-900 p-5 text-center text-sm text-slate-400">{tab === "active" ? "No tenés reportes activos." : "No tenés reportes finalizados."}</div>}
+      <section className="mt-3 space-y-2" aria-label={tab === "active" ? "Reportes activos" : "Historial de reportes"}>
+        {current.items.map((report: Report) => <article key={report.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 p-3">
+          <div className="min-w-0"><h2 className="text-sm font-bold">{report.category === "Delito / Robo" ? "Hurto / Robo" : report.category}</h2>
+          <p className="mt-1 text-xs text-slate-400">#{report.id} · {new Date(report.createdAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</p></div>
+          <span className={`shrink-0 rounded-lg border px-2 py-1 text-xs font-bold ${estadoClass(report.status)}`}>{estadoTexto(report.status)}</span>
+        </article>)}
+      </section>
+      {current.pages > 1 && <nav aria-label="Páginas del historial" className="mt-4 flex items-center justify-between gap-2">
+        <button disabled={current.page <= 1} onClick={() => setPage(current.page - 1)} className="min-h-11 rounded-xl border border-slate-700 bg-slate-900 px-3 text-sm font-bold disabled:opacity-40">← Anterior</button>
+        <span className="text-xs text-slate-300">{current.page} de {current.pages}</span>
+        <button disabled={current.page >= current.pages} onClick={() => setPage(current.page + 1)} className="min-h-11 rounded-xl border border-slate-700 bg-slate-900 px-3 text-sm font-bold disabled:opacity-40">Siguiente →</button>
+      </nav>}
+    </div>
+  </main>;
 }

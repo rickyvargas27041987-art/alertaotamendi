@@ -204,6 +204,9 @@ export default function Home() {
   const [audio, setAudio] = useState<File | null>(null);
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [notificationBusy, setNotificationBusy] = useState(false);
+  const [notificationChecked, setNotificationChecked] = useState(false);
+  const [notificationReminderDismissed, setNotificationReminderDismissed] = useState(false);
+  const [notificationPermissionBlocked, setNotificationPermissionBlocked] = useState(false);
   const [emergencyMenuOpen, setEmergencyMenuOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [pharmaciesOpen, setPharmaciesOpen] = useState(false);
@@ -417,6 +420,8 @@ export default function Home() {
 
       localStorage.setItem("notificationsEnabled", "true");
       setNotificationsEnabled(true);
+      setNotificationPermissionBlocked(false);
+      setNotificationReminderDismissed(false);
       setIsAndroidApp(nativeAndroid);
       setLocationMessage("✅ Alertas cercanas activadas para tu ubicación.");
       setMessage("🔔 Vas a recibir avisos importantes dentro de un radio de 5 km.");
@@ -426,6 +431,7 @@ export default function Home() {
           ? error.message
           : "No se pudieron activar las alertas.";
 
+      setNotificationPermissionBlocked(hasNativeAndroidBridge() ? !(window.AlertaAndroid?.areNotificationsEnabled?.() ?? false) : "Notification" in window && Notification.permission === "denied");
       setMessage(`❌ ${text}`);
     } finally {
       setNotificationBusy(false);
@@ -468,6 +474,7 @@ export default function Home() {
 
       localStorage.setItem("notificationsEnabled", "false");
       setNotificationsEnabled(false);
+      setNotificationReminderDismissed(false);
       setMessage("🔕 Alertas cercanas desactivadas.");
     } finally {
       setNotificationBusy(false);
@@ -520,9 +527,13 @@ export default function Home() {
     setIsAndroidApp(nativeAndroid);
 
     const saved = localStorage.getItem("notificationsEnabled") === "true";
-    setNotificationsEnabled(saved);
+    const allowed = nativeAndroid ? (window.AlertaAndroid?.areNotificationsEnabled?.() ?? false)
+      : "Notification" in window && Notification.permission === "granted";
+    setNotificationsEnabled(saved && allowed);
+    setNotificationPermissionBlocked(nativeAndroid ? !allowed : "Notification" in window && Notification.permission === "denied");
+    setNotificationChecked(true);
 
-    if (!saved) return;
+    if (!saved || !allowed) return;
 
     if (nativeAndroid) {
       void getPosition()
@@ -565,6 +576,23 @@ export default function Home() {
           );
         });
     }
+  }, []);
+
+  useEffect(() => {
+    function checkPermission() {
+      if (document.hidden) return;
+      const native = hasNativeAndroidBridge();
+      const allowed = native ? (window.AlertaAndroid?.areNotificationsEnabled?.() ?? false)
+        : "Notification" in window && Notification.permission === "granted";
+      setNotificationPermissionBlocked(native ? !allowed : "Notification" in window && Notification.permission === "denied");
+      if (!allowed) setNotificationsEnabled(false);
+    }
+    document.addEventListener("visibilitychange", checkPermission);
+    window.addEventListener("focus", checkPermission);
+    return () => {
+      document.removeEventListener("visibilitychange", checkPermission);
+      window.removeEventListener("focus", checkPermission);
+    };
   }, []);
 
   useEffect(() => {
@@ -1727,6 +1755,22 @@ export default function Home() {
                 </div>
               </button>
 
+              {notificationChecked && !notificationsEnabled && !notificationReminderDismissed && (
+                <aside className="rounded-2xl border border-amber-400/40 bg-amber-950/35 p-3 text-amber-100" aria-label="Recordatorio de notificaciones">
+                  <div className="flex items-start gap-2">
+                    <span aria-hidden="true" className="text-xl">🔕</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-black">Activá las alertas cercanas</p>
+                      <p className="mt-1 text-xs leading-5">{notificationPermissionBlocked ? "Habilitá las notificaciones de Alerta OTAM en los ajustes del teléfono o navegador y luego activalas acá." : "Recibí avisos importantes y meteorológicos. La campanita está desactivada."}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <button type="button" disabled={notificationBusy} onClick={() => void enableNotifications()} className="min-h-10 rounded-xl bg-amber-400 px-3 text-xs font-black text-slate-950 disabled:opacity-50">{notificationBusy ? "Activando…" : "Activar alertas"}</button>
+                        <button type="button" onClick={() => setNotificationReminderDismissed(true)} className="min-h-10 px-2 text-xs font-semibold text-amber-100">Ahora no</button>
+                      </div>
+                      {message && <p role="status" className="mt-2 text-xs">{message}</p>}
+                    </div>
+                  </div>
+                </aside>
+              )}
               <button
                 type="button"
                 onClick={() => (window.location.href = "/mapa")}
@@ -1777,7 +1821,7 @@ export default function Home() {
               </button>
             </section>
 
-            {message && (
+            {message && !(notificationChecked && !notificationsEnabled && !notificationReminderDismissed) && (
               <div className="mt-4 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-center text-sm font-semibold">{message}</div>
             )}
 
@@ -2048,11 +2092,10 @@ export default function Home() {
           </>
         )}
 
-        {mainView !== "formulario" && <footer className="py-8 text-center text-xs text-slate-600">
-          <p>ALERTA OTAM · Comunidad conectada</p>
-          <p className="mt-1 text-[9px] tracking-widest text-slate-700">
-            RVS DESARROLLADOR
-          </p>
+        {mainView !== "formulario" && <footer className="py-6 text-center">
+          <p className="text-xs text-slate-400">ALERTA OTAM · Comunidad conectada</p>
+          <p className="mt-2 text-xs font-bold tracking-widest text-slate-300">RVS DESARROLLADOR</p>
+          <a href="https://rvsdesarrollador.com" target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-[11px] text-sky-300 underline-offset-2 hover:underline">rvsdesarrollador.com</a>
         </footer>}
       </div>
     </main>

@@ -1,168 +1,82 @@
 "use client";
-
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
+import type { CommunityMarker, CommunityPosition } from "../components/CommunityMapLeaflet";
+import { approximatePosition, isRecent, distanceKm, COMMUNITY_RADIUS_KM, COMMUNITY_MINUTES } from "@/lib/communityMap.mjs";
 
-const MapaAlertas = dynamic(() => import("../components/MapaAlertas"), {
-  ssr: false,
-});
-
-type PublicReport = {
-  id: number;
-  category: string;
-  status: string;
-  latitude: number | null;
-  longitude: number | null;
-  createdAt: string;
-};
-
-const PUBLIC_MARKER_HOURS = 2;
+const CommunityMap = dynamic(() => import("../components/CommunityMapLeaflet"), { ssr: false, loading: () => <p className="p-8 text-center text-slate-400">Cargando mapa…</p> });
 
 export default function MapaPublicoPage() {
-  const [reports, setReports] = useState<PublicReport[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-
-  async function cargarAlertas() {
-    try {
-      const response = await fetch("/api/reports", {
-        cache: "no-store",
-        credentials: "omit",
-      });
-
-      if (!response.ok) {
-        throw new Error("No se pudieron cargar las alertas públicas.");
-      }
-
-      const data = await response.json();
-
-      if (data.success && Array.isArray(data.reports)) {
-        // Defensa adicional en el cliente: sólo copiamos los campos públicos.
-        const publicReports: PublicReport[] = data.reports.map((report: PublicReport) => ({
-          id: report.id,
-          category: report.category,
-          status: report.status,
-          latitude: report.latitude,
-          longitude: report.longitude,
-          createdAt: report.createdAt,
-        }));
-
-        setReports(publicReports);
-        setLastUpdated(new Date());
-      }
-    } catch (error) {
-      console.error("Error cargando mapa público:", error);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const [position, setPosition] = useState<CommunityPosition | null>(null);
+  const [locationError, setLocationError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [markers, setMarkers] = useState<CommunityMarker[]>([]);
+  const [updated, setUpdated] = useState<number | null>(null);
+  const [error, setError] = useState(false);
+  const [limited, setLimited] = useState(false);
+  const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
-    void cargarAlertas();
+    let alive = true;
+    if (!navigator.geolocation) { setLocationError("Tu dispositivo no permite obtener la ubicación."); return; }
+    function locate() {
+      navigator.geolocation.getCurrentPosition(result => {
+        if (!alive) return;
+        const next = approximatePosition(result.coords.latitude, result.coords.longitude);
+        if (!next) return;
+        setLocationError("");
+        setPosition(prev => prev?.latitude === next.latitude && prev?.longitude === next.longitude ? prev : next);
+      }, () => {
+        if (!alive) return;
+        setPosition(null);
+        setLocationError("Permití el acceso a tu ubicación y activá el GPS para ver los avisos de tu zona.");
+      }, { enableHighAccuracy: false, timeout: 15_000, maximumAge: 30_000 });
+    }
+    locate();
+    const timer = window.setInterval(() => { if (!document.hidden) locate(); }, 60_000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [attempt]);
 
-    const interval = window.setInterval(() => {
-      void cargarAlertas();
-    }, 20_000);
-
-    return () => window.clearInterval(interval);
+  useEffect(() => {
+    setMarkers([]); setUpdated(null); setError(false); setLimited(false);
+    if (!position) return;
+    const controller = new AbortController();
+    let busy = false;
+    async function load() {
+      if (busy || controller.signal.aborted) return;
+      busy = true;
+      try {
+        const response = await fetch("/api/community-map", { method: "POST", credentials: "omit", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(position), signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok || !data.success || !Array.isArray(data.markers)) throw new Error("Mapa no disponible");
+        if (controller.signal.aborted) return;
+        setMarkers(data.markers); setUpdated(Date.now()); setNow(Date.now()); setError(false); setLimited(Boolean(data.limited));
+      } catch { if (!controller.signal.aborted) setError(true); }
+      finally { busy = false; }
+    }
+    void load();
+    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 20_000);
+    const resume = () => { if (!document.hidden) void load(); };
+    document.addEventListener("visibilitychange", resume);
+    return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", resume); };
+  }, [position]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 5_000);
+    return () => window.clearInterval(timer);
   }, []);
+  const visible = position ? markers.filter(m => isRecent(m.createdAt, now) && distanceKm(position, m) <= COMMUNITY_RADIUS_KM) : [];
 
-  const visibleReports = useMemo(() => {
-    const now = Date.now();
-    const maxAgeMs = PUBLIC_MARKER_HOURS * 60 * 60 * 1000;
-
-    return reports.filter((report) => {
-      if (report.latitude === null || report.longitude === null) return false;
-
-      const status = report.status.toLowerCase().trim();
-      if (["resuelta", "resuelto", "descartada"].includes(status)) return false;
-
-      const createdAt = new Date(report.createdAt).getTime();
-      if (!Number.isFinite(createdAt)) return false;
-
-      return now - createdAt <= maxAgeMs;
-    });
-  }, [reports]);
-
-  const importantes = visibleReports.filter((report) =>
-    ["Emergencia", "Delito / Robo", "Accidente", "Incendio"].includes(report.category)
-  ).length;
-
-  return (
-    <main className="min-h-screen bg-slate-950 text-white">
-      <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
-        <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <button
-              type="button"
-              onClick={() => {
-                window.location.href = "/";
-              }}
-              className="mb-3 text-sm font-semibold text-slate-400 transition hover:text-white"
-            >
-              ← Volver al inicio
-            </button>
-
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-red-400">
-              Alerta OTAM
-            </p>
-
-            <h1 className="mt-1 text-3xl font-black">🗺️ Mapa comunitario</h1>
-
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
-              Alertas comunitarias recientes. Los marcadores públicos permanecen visibles durante aproximadamente {PUBLIC_MARKER_HOURS} horas.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void cargarAlertas()}
-            className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-bold transition hover:bg-slate-800"
-          >
-            ↻ Actualizar
-          </button>
-        </header>
-
-        <section className="mb-4 grid grid-cols-3 gap-3">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Activas</p>
-            <p className="mt-1 text-2xl font-black">{visibleReports.length}</p>
-          </div>
-
-          <div className="rounded-2xl border border-red-500/20 bg-red-950/20 p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-red-300">Importantes</p>
-            <p className="mt-1 text-2xl font-black">{importantes}</p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Actualizado</p>
-            <p className="mt-2 text-sm font-black">
-              {lastUpdated
-                ? lastUpdated.toLocaleTimeString("es-AR", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })
-                : "—"}
-            </p>
-          </div>
-        </section>
-
-        {loading ? (
-          <div className="flex min-h-[430px] items-center justify-center rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center text-slate-400">
-            Cargando mapa de alertas…
-          </div>
-        ) : (
-          <MapaAlertas
-            reports={visibleReports}
-            mode="public"
-            heightClassName="h-[62vh] min-h-[430px] md:h-[650px]"
-          />
-        )}
-
-        <div className="mt-4 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-xs leading-5 text-slate-400">
-          🔒 El mapa comunitario no muestra descripciones, fotografías, videos, audios ni herramientas del centro de monitoreo. Las ubicaciones públicas son aproximadas.
-        </div>
-      </div>
-    </main>
-  );
+  return <main className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-3 bg-slate-950 px-3 py-3 text-white sm:px-5">
+    <header className="flex items-center gap-3">
+      <a href="/" aria-label="Volver al inicio" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-slate-700 bg-slate-900 text-xl">←</a>
+      <div><h1 className="text-xl font-black">Mapa comunitario</h1><p className="text-xs text-slate-400">Últimos {COMMUNITY_MINUTES} min · {COMMUNITY_RADIUS_KM} km de tu ubicación</p></div>
+    </header>
+    <div role="status" className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-sm">
+      {!position ? (locationError || "Buscando tu ubicación…") : error ? "⚠️ No se pudo actualizar. Los avisos pueden estar incompletos." : updated === null ? "Buscando avisos cercanos…" : visible.length ? `${visible.length} aviso(s) reciente(s) en tu zona${limited ? " · Vista limitada" : ""}` : "Sin avisos recientes en tu zona"}
+      {position && updated !== null && <p className="mt-1 text-xs text-slate-400">Actualizado: {new Date(updated).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}</p>}
+    </div>
+    {position ? <section className="relative isolate h-[calc(100dvh-165px)] min-h-[280px] overflow-hidden rounded-2xl border border-slate-700"><CommunityMap position={position} markers={visible} /></section> :
+      <section className="grid min-h-[300px] flex-1 place-items-center rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-slate-300">{locationError ? <div><p>📍 Ubicación no disponible</p><button className="mt-4 min-h-11 rounded-xl bg-sky-600 px-4 font-bold text-white" onClick={() => { setLocationError(""); setAttempt(a => a + 1); }}>Reintentar ubicación</button></div> : "Obteniendo ubicación automáticamente…"}</section>}
+    <p className="pb-2 text-center text-xs leading-5 text-slate-400">Ubicaciones aproximadas. Un mapa sin avisos no garantiza que la zona sea segura.</p>
+  </main>;
 }
