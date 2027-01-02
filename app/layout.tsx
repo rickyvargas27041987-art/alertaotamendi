@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import InstalledAppViewport from "@/app/components/InstalledAppViewport";
 import { brandMetadataIcons } from "@/lib/brand";
 
 export const metadata: Metadata = {
@@ -24,7 +25,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="es-AR">
-      <body>{children}</body>
+      <body><InstalledAppViewport />{children}</body>
     </html>
   );
 }

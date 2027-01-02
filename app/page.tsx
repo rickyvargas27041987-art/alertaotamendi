@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 import Image from "next/image";
 import CommunitySearchGallery from "@/app/components/CommunitySearchGallery";
+import { useCitizenNavigation } from "@/app/components/useCitizenNavigation";
 import { brandIcon } from "@/lib/brand";
 import { PET_CATEGORY, petValidation, normalizeContact } from "@/lib/petReport.mjs";
 
@@ -191,7 +192,6 @@ function getInstallationLocalityId() {
 
 export default function Home() {
   const [isAndroidApp, setIsAndroidApp] = useState(false);
-  const [selected, setSelected] = useState("");
   const [description, setDescription] = useState("");
   const [petKind, setPetKind] = useState<"lost" | "found">("lost");
   const [petPhone, setPetPhone] = useState("");
@@ -212,26 +212,20 @@ export default function Home() {
   const [notificationChecked, setNotificationChecked] = useState(false);
   const [notificationReminderDismissed, setNotificationReminderDismissed] = useState(false);
   const [notificationPermissionBlocked, setNotificationPermissionBlocked] = useState(false);
-  const [emergencyMenuOpen, setEmergencyMenuOpen] = useState(false);
-  const [infoOpen, setInfoOpen] = useState(false);
-  const [pharmaciesOpen, setPharmaciesOpen] = useState(false);
   const [pharmaciesLoading, setPharmaciesLoading] = useState(false);
   const [pharmaciesError, setPharmaciesError] = useState("");
   const [nearbyPharmacies, setNearbyPharmacies] = useState<NearbyPharmacy[]>([]);
   const [pharmacySearchRadiusKm, setPharmacySearchRadiusKm] = useState(5);
-  const [policeOpen, setPoliceOpen] = useState(false);
   const [policeLoading, setPoliceLoading] = useState(false);
   const [policeError, setPoliceError] = useState("");
   const [nearbyPoliceStations, setNearbyPoliceStations] = useState<NearbyPoliceStation[]>([]);
   const [policeSearchRadiusKm, setPoliceSearchRadiusKm] = useState(5);
-  const [healthOpen, setHealthOpen] = useState(false);
   const [healthLoading, setHealthLoading] = useState(false);
   const [healthError, setHealthError] = useState("");
   const [nearbyHealthCenters, setNearbyHealthCenters] = useState<NearbyHealthCenter[]>([]);
   const [healthSearchRadiusKm, setHealthSearchRadiusKm] = useState(8);
   const [isRecording, setIsRecording] = useState(false);
   const [nearbyToast, setNearbyToast] = useState<NearbyToast>(null);
-  const [mainView, setMainView] = useState<"inicio" | "alertas" | "formulario" | "servicios">("inicio");
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -246,6 +240,14 @@ export default function Home() {
   const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
   const lastReportCategoryRef = useRef("");
   const civilTypeRef = useRef<HTMLSelectElement | null>(null);
+  const navigation = useCitizenNavigation(() => sendingRef.current || recordingBusyRef.current || mediaRecorderRef.current?.state === "recording");
+  const { view: mainView, category: selected, modal } = navigation.screen;
+  const emergencyMenuOpen = modal === "emergency";
+  const infoOpen = modal === "info";
+  const pharmaciesOpen = modal === "pharmacies";
+  const policeOpen = modal === "police";
+  const healthOpen = modal === "health";
+
 
   // A fixed report layout uses the visible viewport, including Android/ iOS keyboard resizing.
   useEffect(() => {
@@ -686,7 +688,7 @@ export default function Home() {
   }, [notificationsEnabled, latitude, longitude]);
 
   async function openNearbyPharmacies() {
-    setPharmaciesOpen(true);
+    navigation.openModal("pharmacies");
     setPharmaciesLoading(true);
     setPharmaciesError("");
     setNearbyPharmacies([]);
@@ -722,7 +724,7 @@ export default function Home() {
   }
 
   async function openNearbyPoliceStations() {
-    setPoliceOpen(true);
+    navigation.openModal("police");
     setPoliceLoading(true);
     setPoliceError("");
     setNearbyPoliceStations([]);
@@ -758,7 +760,7 @@ export default function Home() {
   }
 
   async function openNearbyHealthCenters() {
-    setHealthOpen(true);
+    navigation.openModal("health");
     setHealthLoading(true);
     setHealthError("");
 
@@ -1101,15 +1103,13 @@ export default function Home() {
       setPetKind("lost");
       lastReportCategoryRef.current = "";
       setPetPhone("");
-      setSelected("");
-      setMainView("alertas");
+      navigation.finishReport();
       setCivilDefenseType("");
       setPhoto(null);
       setVideo(null);
       setAudio(null);
       setReportLocationStatus("idle");
       reportPositionRef.current = null;
-      setEmergencyMenuOpen(false);
       window.scrollTo({ top: 0, behavior: "instant" });
       if (!notificationsEnabled) {
         setLatitude(null);
@@ -1125,6 +1125,19 @@ export default function Home() {
       setSendStep("");
     }
   }
+
+  useEffect(() => {
+    if (mainView !== "formulario" || !selected) return;
+    if (selected !== lastReportCategoryRef.current) {
+      if (selected === PET_CATEGORY || lastReportCategoryRef.current === PET_CATEGORY) {
+        setDescription(""); setPhoto(null); setVideo(null); setAudio(null); setPetPhone(""); setPetKind("lost");
+      }
+      lastReportCategoryRef.current = selected;
+      setCivilDefenseType("");
+      setMessage("");
+    }
+    void getLocation();
+  }, [mainView, selected]);
 
   const selectedCategory = categories.find((category) => category.title === selected);
 
@@ -1158,7 +1171,7 @@ export default function Home() {
       {infoOpen && (
         <div
           className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => setInfoOpen(false)}
+          onClick={() => navigation.closeModal("info")}
         >
           <div
             className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-700 bg-slate-950 p-5 shadow-2xl"
@@ -1176,7 +1189,7 @@ export default function Home() {
               </div>
               <button
                 type="button"
-                onClick={() => setInfoOpen(false)}
+                onClick={() => navigation.closeModal("info")}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800 text-slate-300"
                 aria-label="Cerrar información"
               >
@@ -1264,7 +1277,7 @@ export default function Home() {
 
             <button
               type="button"
-              onClick={() => setInfoOpen(false)}
+              onClick={() => navigation.closeModal("info")}
               className="mt-5 w-full rounded-2xl bg-red-500 py-3 font-black transition active:scale-[0.99]"
             >
               Entendido
@@ -1280,7 +1293,7 @@ export default function Home() {
       {healthOpen && (
         <div
           className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => setHealthOpen(false)}
+          onClick={() => navigation.closeModal("health")}
         >
           <div
             className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-700 bg-slate-950 p-5 shadow-2xl"
@@ -1298,7 +1311,7 @@ export default function Home() {
               </div>
               <button
                 type="button"
-                onClick={() => setHealthOpen(false)}
+                onClick={() => navigation.closeModal("health")}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800 text-slate-300"
               >
                 ✕
@@ -1410,7 +1423,7 @@ export default function Home() {
       {policeOpen && (
         <div
           className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => setPoliceOpen(false)}
+          onClick={() => navigation.closeModal("police")}
         >
           <div
             className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-700 bg-slate-950 p-5 shadow-2xl"
@@ -1428,7 +1441,7 @@ export default function Home() {
               </div>
               <button
                 type="button"
-                onClick={() => setPoliceOpen(false)}
+                onClick={() => navigation.closeModal("police")}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800 text-slate-300"
                 aria-label="Cerrar comisarías cercanas"
               >
@@ -1535,7 +1548,7 @@ export default function Home() {
       {pharmaciesOpen && (
         <div
           className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => setPharmaciesOpen(false)}
+          onClick={() => navigation.closeModal("pharmacies")}
         >
           <div
             className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-3xl border border-slate-700 bg-slate-950 p-5 shadow-2xl"
@@ -1553,7 +1566,7 @@ export default function Home() {
               </div>
               <button
                 type="button"
-                onClick={() => setPharmaciesOpen(false)}
+                onClick={() => navigation.closeModal("pharmacies")}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800 text-slate-300"
                 aria-label="Cerrar farmacias cercanas"
               >
@@ -1692,12 +1705,12 @@ export default function Home() {
               disabled={sending || isRecording || recordingBusy}
               onClick={() => {
                 if (sendingRef.current || recordingBusyRef.current) return;
-                setMainView("alertas"); setSelected(""); setCivilDefenseType(""); setMessage(""); setEmergencyMenuOpen(false);
+                navigation.back(); setCivilDefenseType(""); setMessage("");
                 window.scrollTo({ top: 0, behavior: "instant" });
               }}
               className="citizen-report-back rounded-xl border border-slate-700 bg-slate-900 font-black disabled:opacity-50">←</button>
             <h1 className="min-w-0 flex-1 text-base font-black leading-tight">{selectedCategory?.icon} {selectedCategory?.label ?? selected}</h1>
-            <button type="button" onClick={() => setEmergencyMenuOpen(true)}
+            <button type="button" onClick={() => navigation.openModal("emergency")}
               className="citizen-report-call rounded-xl border border-red-500/45 bg-red-950/40 px-2 text-xs font-bold text-red-100">☎ Emergencias</button>
           </header>
         ) : <header className="sticky top-0 z-30 -mx-4 flex items-center justify-between border-b border-slate-900 bg-slate-950/90 px-4 py-4 backdrop-blur sm:-mx-5 sm:px-5">
@@ -1705,8 +1718,7 @@ export default function Home() {
             type="button"
             onClick={() => {
               if (mainView !== "inicio") {
-                setMainView("inicio");
-                setSelected("");
+                navigation.back();
                 setCivilDefenseType("");
                 setMessage("");
                 window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1746,10 +1758,9 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => {
-                  setSelected("");
                   setCivilDefenseType("");
                   setMessage("");
-                  setMainView("alertas");
+                  navigation.openView("alertas");
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
                 className="relative w-full overflow-hidden rounded-2xl border-2 border-red-500 bg-[#020305] p-3 text-left shadow-[0_0_5px_rgba(255,35,55,0.95),0_0_15px_rgba(255,20,45,0.82),0_0_30px_rgba(255,0,35,0.38),inset_0_1px_0_rgba(255,255,255,0.10),inset_0_-2px_0_rgba(120,0,15,0.48)] transition-all active:translate-y-[2px] active:scale-[0.99]"
@@ -1813,7 +1824,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => {
-                  setMainView("servicios");
+                  navigation.openView("servicios");
                   setMessage("");
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
@@ -1834,7 +1845,7 @@ export default function Home() {
               <div className="mt-4 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-center text-sm font-semibold">{message}</div>
             )}
 
-            <CommunitySearchGallery latitude={latitude} longitude={longitude} />
+            <CommunitySearchGallery latitude={latitude} longitude={longitude} detailId={modal === "search" ? navigation.screen.detailId ?? null : null} onOpen={id => navigation.openModal("search", id)} onClose={() => navigation.closeModal("search")} />
             <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs">
               <span>Alertas cercanas · 5 km</span><span className={notificationsEnabled ? "text-emerald-300 font-bold" : "text-slate-400"}>{notificationChecked ? notificationsEnabled ? "🔔 Activas" : "🔕 Desactivadas" : "Comprobando…"}</span>
             </div>
@@ -1842,7 +1853,7 @@ export default function Home() {
             <section className="mt-3 grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setInfoOpen(true)}
+                onClick={() => navigation.openModal("info")}
                 className="rounded-2xl border border-sky-400/40 bg-sky-950/35 px-4 py-3 text-sm font-bold text-sky-100 transition active:scale-[0.98]"
               >
                 ⓘ Cómo funciona
@@ -1865,7 +1876,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => {
-                  setMainView("inicio");
+                  navigation.back();
                   setMessage("");
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
@@ -1938,8 +1949,7 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => {
-                  setMainView("inicio");
-                  setSelected("");
+                  navigation.back();
                   setCivilDefenseType("");
                   setMessage("");
                   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1959,12 +1969,10 @@ export default function Home() {
                   onClick={() => {
                     if (category.title !== lastReportCategoryRef.current && (category.title === PET_CATEGORY || lastReportCategoryRef.current === PET_CATEGORY)) { setDescription(""); setPhoto(null); setVideo(null); setAudio(null); setPetPhone(""); setPetKind("lost"); }
                     lastReportCategoryRef.current = category.title;
-                    setSelected(category.title);
                     setCivilDefenseType("");
                     setMessage("");
-                    setMainView("formulario");
+                    navigation.openView("formulario", category.title);
                     window.scrollTo({ top: 0, behavior: "instant" });
-                    void getLocation();
                   }}
                   className="relative min-h-[94px] overflow-hidden rounded-2xl border-2 border-red-500 bg-[#020305] p-3 text-left shadow-[0_0_4px_rgba(255,35,55,0.90),0_0_12px_rgba(255,20,45,0.78),0_0_24px_rgba(255,0,35,0.34),inset_0_1px_0_rgba(255,255,255,0.08),inset_0_-2px_0_rgba(120,0,15,0.42)] transition-all duration-150 before:pointer-events-none before:absolute before:inset-x-3 before:top-0 before:h-10 before:rounded-full before:bg-gradient-to-b before:from-white/10 before:to-transparent before:blur-md hover:border-red-400 active:translate-y-[2px] active:scale-[0.985]"
                 >
@@ -2090,7 +2098,7 @@ export default function Home() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setEmergencyMenuOpen(false)}
+                    onClick={() => navigation.closeModal("emergency")}
                     className="mt-3 w-full rounded-xl bg-slate-800 p-3 text-center text-sm font-bold"
                   >
                     Cerrar

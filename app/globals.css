@@ -435,3 +435,7 @@ body {
   .citizen-report-top { padding-block: 4px; }
   .citizen-report-actions { padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
 }
+
+/* Installed app: avoid accidental page pinch/double-tap; Leaflet handles map zoom itself. */
+html.otam-installed-app body { touch-action: pan-x pan-y; }
+html.otam-installed-app .leaflet-container { touch-action: none; }

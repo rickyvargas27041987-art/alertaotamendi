@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Search = { id: string; category: string; title: string; description: string; locality: string | null; district: string; publishedAt: string; expiresAt: string };
-export default function CommunitySearchGallery({ latitude, longitude }: { latitude: number | null; longitude: number | null }) {
+export default function CommunitySearchGallery({ latitude, longitude, detailId, onOpen, onClose }: { latitude: number | null; longitude: number | null; detailId: string | null; onOpen: (id: string) => void; onClose: () => void }) {
   const [items, setItems] = useState<Search[]>([]);
   const [zone, setZone] = useState("");
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -59,13 +59,35 @@ export default function CommunitySearchGallery({ latitude, longitude }: { latitu
     document.getElementById("buscados")?.scrollIntoView({ block: "start" });
     if (!deepLinkRequested.current && latitude === null && longitude === null) { deepLinkRequested.current = true; void load(true); }
     if (!deepLinkHandled.current && state === "ready") {
-      const item = items.find(x=>x.id===id); deepLinkHandled.current=true; if(item) open(item);
+      const item = items.find(x=>x.id===id); deepLinkHandled.current=true;
+      // Consume the deep link once so returning home does not reopen the same notice.
+      const url = new URL(window.location.href);
+      url.searchParams.delete("buscados");
+      if (url.hash === "#buscados") url.hash = "";
+      window.history.replaceState(window.history.state, "", url);
+      if(item) open(item);
     }
   }, [items, state, load, latitude, longitude]);
   function open(item: Search) {
     setSelected(item); setTip(""); setPhone(""); setTipError(""); setSent(false);
-    dialog.current?.showModal();
+    onOpen(item.id);
   }
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (!detailId) {
+      if (element.open) element.close();
+      return;
+    }
+    if (state !== "ready") return;
+    const item = items.find(x => x.id === detailId && new Date(x.expiresAt).getTime() > Date.now());
+    if (!item) { onClose(); return; }
+    if (selected?.id !== detailId) {
+      setSelected(item); setTip(""); setPhone(""); setTipError(""); setSent(false);
+      return;
+    }
+    if (!element.open) element.showModal();
+  }, [detailId, selected, state, items, onClose]);
   async function send() {
     if (!selected || busy || sent) return;
     setBusy(true); setTipError("");
@@ -97,9 +119,9 @@ export default function CommunitySearchGallery({ latitude, longitude }: { latitu
       {visible.length > 2 && <button type="button" onClick={()=>setAll(v=>!v)} className="mt-1 w-full rounded-lg border border-slate-700 p-2 text-xs font-bold text-teal-100">{all ? "Mostrar menos" : "Ver todos ("+visible.length+")"}</button>}
       <p className="mt-2 text-[11px] text-slate-400">Avisos revisados por el centro. No intervengas ni confrontes a nadie.</p>
     </>}
-    <dialog ref={dialog} onClose={()=>setSelected(null)} className="m-auto max-h-[85dvh] w-[calc(100%-24px)] max-w-md overflow-y-auto rounded-2xl border border-teal-800 bg-slate-950 p-4 text-white backdrop:bg-black/80">
+    <dialog ref={dialog} onCancel={e=>{e.preventDefault();onClose();}} className="m-auto max-h-[85dvh] w-[calc(100%-24px)] max-w-md overflow-y-auto rounded-2xl border border-teal-800 bg-slate-950 p-4 text-white backdrop:bg-black/80">
       {selected && <div className="space-y-3">
-        <header className="flex items-center justify-between gap-2"><div><p className="text-xs text-teal-300">{selected.category}</p><h3 className="break-words text-lg font-black">{selected.title}</h3></div><button aria-label="Cerrar" type="button" onClick={()=>dialog.current?.close()} className="h-10 w-10 shrink-0 rounded-xl bg-slate-800">✕</button></header>
+        <header className="flex items-center justify-between gap-2"><div><p className="text-xs text-teal-300">{selected.category}</p><h3 className="break-words text-lg font-black">{selected.title}</h3></div><button aria-label="Cerrar" type="button" onClick={onClose} className="h-10 w-10 shrink-0 rounded-xl bg-slate-800">✕</button></header>
         <img src={"/api/buscados/foto/"+selected.id} alt={selected.title} className="max-h-[35dvh] w-full rounded-xl bg-black object-contain"/>
         <p className="break-words text-sm">{selected.description}</p><p className="text-xs text-slate-400">{selected.locality || selected.district} · Aviso del {new Date(selected.publishedAt).toLocaleDateString("es-AR")}</p>
         <div className="rounded-xl border border-teal-800 bg-teal-950/30 p-3 space-y-2"><h4 className="font-black">¿Tenés información?</h4>
