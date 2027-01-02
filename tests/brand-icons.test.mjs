@@ -33,3 +33,13 @@ test("los accesos existentes conservan identificador y rutas de lanzamiento", ()
   assert.match(source("lib/localInstallation.ts"), /start_url: `\$\{base\}\?abrir=1`/);
   assert.match(source("lib/localInstallation.ts"), /brandManifestIcons\("siren"\)/);
 });
+
+test("el tema de instalacion ciudadana coincide con el fondo y la pagina", () => {
+  const viewport = source("app/layout.tsx").match(/themeColor:\s*"([^"]+)"/)?.[1];
+  assert.equal(viewport, "#020617");
+  for (const path of ["app/manifest.ts", "lib/localInstallation.ts"]) {
+    const manifest = source(path);
+    assert.equal(manifest.match(/theme_color:\s*"([^"]+)"/)?.[1], viewport, path);
+    assert.equal(manifest.match(/background_color:\s*"([^"]+)"/)?.[1], viewport, path);
+  }
+});
