@@ -226,7 +226,7 @@ export default function OperationalPage() {
 
   function triggerInternalOperationalAlert(report: Report) {
     setIncomingAlert({
-      title: `${categoryIcon[report.category] || "🚨"} ${report.category === "Delito / Robo" ? "Hurto / Robo" : report.category}`,
+      title: `${categoryIcon[report.category] || "🚨"} ${report.category === "Delito / Robo" ? "Hurto / Robo / Disturbio" : report.category}`,
       body: report.description,
       reportId: report.id,
       channel: "operational",
@@ -617,7 +617,7 @@ export default function OperationalPage() {
           {reports.map((report) => (
             <button key={report.id} type="button" onClick={() => void openReport(report)} className={`w-full rounded-3xl border p-4 text-left shadow-lg ${priorityStyle(report)}`}>
               <div className="flex items-start justify-between gap-3">
-                <div><p className="font-black">{categoryIcon[report.category] || "📍"} {report.category === "Delito / Robo" ? "Hurto / Robo" : report.category}</p><p className="mt-1 text-xs text-slate-400">{new Date(report.createdAt).toLocaleString("es-AR")}</p></div>
+                <div><p className="font-black">{categoryIcon[report.category] || "📍"} {report.category === "Delito / Robo" ? "Hurto / Robo / Disturbio" : report.category}</p><p className="mt-1 text-xs text-slate-400">{new Date(report.createdAt).toLocaleString("es-AR")}</p></div>
                 <span
                   className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase ${
                     operationalStateStyles[report.operationalState?.status || "pending"]
@@ -636,7 +636,7 @@ export default function OperationalPage() {
       {selected && (
         <div className="fixed inset-0 z-[100000] flex items-end justify-center bg-black/80 p-3 sm:items-center" onClick={() => setSelected(null)}>
           <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-[28px] border border-slate-700 bg-slate-950 p-5" onClick={(event) => event.stopPropagation()}>
-            <div className="flex justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wider text-cyan-300">Alerta #{selected.id}</p><h2 className="mt-1 text-2xl font-black">{categoryIcon[selected.category]} {selected.category === "Delito / Robo" ? "Hurto / Robo" : selected.category}</h2></div><button type="button" onClick={() => setSelected(null)} className="h-9 w-9 rounded-full bg-slate-800">✕</button></div>
+            <div className="flex justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wider text-cyan-300">Alerta #{selected.id}</p><h2 className="mt-1 text-2xl font-black">{categoryIcon[selected.category]} {selected.category === "Delito / Robo" ? "Hurto / Robo / Disturbio" : selected.category}</h2></div><button type="button" onClick={() => setSelected(null)} className="h-9 w-9 rounded-full bg-slate-800">✕</button></div>
             <div className="mt-4 rounded-2xl bg-slate-900 p-4"><p className="text-xs font-bold uppercase text-slate-500">Descripción</p><p className="mt-2 leading-6 text-slate-100">{selected.description}</p></div>
             {selected.aiSummary && <div className="mt-3 rounded-2xl border border-violet-800/50 bg-violet-950/30 p-4"><p className="text-xs font-bold uppercase text-violet-300">Resumen inteligente</p><p className="mt-2 text-sm text-slate-200">{selected.aiSummary}</p></div>}
             <div className="mt-3 rounded-2xl bg-slate-900 p-4"><p className="text-xs font-bold uppercase text-slate-500">Ubicación</p><p className="mt-2 font-semibold">{address || [selected.locality, selected.district, selected.province].filter(Boolean).join(" · ") || "Buscando dirección…"}</p><p className="mt-1 text-xs text-slate-500">{selected.latitude !== null && selected.longitude !== null ? `${selected.latitude.toFixed(6)}, ${selected.longitude.toFixed(6)}` : "Sin coordenadas"}</p></div>

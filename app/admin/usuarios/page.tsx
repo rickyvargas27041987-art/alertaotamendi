@@ -77,7 +77,7 @@ const organizationIcon: Record<string, string> = {
 };
 
 const organizationPermissions: Record<string, string[]> = {
-  POLICE: ["Hurto / Robo", "Personas sospechosas", "Vehículos sospechosos", "Accidentes", "Emergencias"],
+  POLICE: ["Hurto / Robo / Disturbio", "Personas sospechosas", "Vehículos sospechosos", "Accidentes", "Emergencias"],
   FIRE: ["Incendios", "Accidentes", "Emergencias"],
   MEDICAL: ["Accidentes", "Emergencias"],
   CIVIL_DEFENSE: ["Defensa Civil", "Incendios", "Accidentes", "Emergencias"],

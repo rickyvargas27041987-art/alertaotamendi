@@ -206,7 +206,7 @@ const MARKER_CONFIG: Record<
   "Delito / Robo": {
     color: "#ef4444",
     emoji: "🚨",
-    label: "Hurto / Robo",
+    label: "Hurto / Robo / Disturbio",
   },
 
   "Persona sospechosa": {
@@ -249,7 +249,7 @@ const MARKER_CONFIG: Record<
 
 function displayCategory(category: string) {
   return category === "Delito / Robo"
-    ? "Hurto / Robo"
+    ? "Hurto / Robo / Disturbio"
     : category;
 }
 
@@ -260,7 +260,7 @@ const FILTROS = [
   },
 
   {
-    label: "🚨 Hurto / Robo",
+    label: "🚨 Hurto / Robo / Disturbio",
     value: "Delito / Robo",
   },
 

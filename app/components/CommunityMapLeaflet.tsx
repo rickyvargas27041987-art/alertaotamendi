@@ -8,7 +8,7 @@ import { COMMUNITY_RADIUS_KM } from "@/lib/communityMap.mjs";
 export type CommunityPosition = { latitude: number; longitude: number };
 export type CommunityMarker = CommunityPosition & { key: string; category: string; createdAt: string };
 const styles: Record<string, { emoji: string; label: string; color: string }> = {
-  "Delito / Robo": { emoji: "🚨", label: "Hurto / Robo", color: "#dc2626" },
+  "Delito / Robo": { emoji: "🚨", label: "Hurto / Robo / Disturbio", color: "#dc2626" },
   "Accidente": { emoji: "⚠️", label: "Accidente", color: "#2563eb" },
   "Incendio": { emoji: "🔥", label: "Incendio", color: "#ea580c" },
   "Emergencia": { emoji: "🆘", label: "Emergencia", color: "#dc2626" },

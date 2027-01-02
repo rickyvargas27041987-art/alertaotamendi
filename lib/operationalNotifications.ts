@@ -107,7 +107,7 @@ function displayCategory(
 ) {
   return category ===
     "Delito / Robo"
-    ? "Hurto / Robo"
+    ? "Hurto / Robo / Disturbio"
     : category;
 }
 

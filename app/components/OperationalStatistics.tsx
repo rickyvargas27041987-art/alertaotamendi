@@ -110,7 +110,7 @@ export default function OperationalStatistics({ reports }: { reports: StatsRepor
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        <Bars title="Por categoría" values={entries(reports.map((report) => report.category))} />
+        <Bars title="Por categoría" values={entries(reports.map((report) => report.category))} labels={{"Delito / Robo":"Hurto / Robo / Disturbio"}} />
         <Bars title="Por prioridad" values={entries(reports.map(priority))} labels={{ critical: "🔴 Crítica", high: "🟠 Alta", medium: "🟡 Media", low: "🟢 Baja" }} />
         <Bars title="Por estado" values={entries(reports.map((report) => report.status))} labels={{ pendiente: "Pendiente", en_analisis: "En análisis", verificada: "Verificada", resuelta: "Resuelta", descartada: "Descartada" }} />
         <Bars title="Localidades con más reportes" values={localities} />

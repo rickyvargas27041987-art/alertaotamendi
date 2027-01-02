@@ -107,7 +107,7 @@ const CATEGORIES = [
 function displayCategory(category: string) {
   // Conservamos el valor interno histórico para no romper base de datos, APIs ni filtros.
   // En pantalla usamos una denominación jurídicamente más prudente.
-  return category === "Delito / Robo" ? "Hurto / Robo" : category;
+  return category === "Delito / Robo" ? "Hurto / Robo / Disturbio" : category;
 }
 
 function routedServices(category: string) {
@@ -854,7 +854,7 @@ const [aiError, setAiError] = useState<string | null>(null);
       }
 
       return (
-        report.category.toLowerCase().includes(term) ||
+        report.category.toLowerCase().includes(term) || displayCategory(report.category).toLowerCase().includes(term) ||
         (report.description ?? "").toLowerCase().includes(term)
       );
     }).sort((a,b)=>["immediate","overdue"].includes(deskFocus)?compareImmediate(a,b):new Date(b.createdAt).getTime()-new Date(a.createdAt).getTime());
@@ -876,7 +876,7 @@ const [aiError, setAiError] = useState<string | null>(null);
       if (!term) return true;
       const number = term.replace(/^#/, "");
       if (/^\d+$/.test(number)) return String(report.id) === number;
-      return [report.category, report.description ?? "", report.locality, report.district, report.province]
+      return [report.category, displayCategory(report.category), report.description ?? "", report.locality, report.district, report.province]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(term));
     });
@@ -1374,7 +1374,7 @@ const [aiError, setAiError] = useState<string | null>(null);
               >
                 {CATEGORIES.map((category) => (
                   <option key={category} value={category}>
-                    {category === "todas" ? "Todas las categorías" : category}
+                    {category === "todas" ? "Todas las categorías" : displayCategory(category)}
                   </option>
                 ))}
               </select>

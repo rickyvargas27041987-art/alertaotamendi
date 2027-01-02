@@ -127,7 +127,7 @@ function getPushPriority(
 ========================================================= */
 
 function displayCategory(category: string) {
-  return category === "Delito / Robo" ? "Hurto / Robo" : category;
+  return category === "Delito / Robo" ? "Hurto / Robo / Disturbio" : category;
 }
 
 

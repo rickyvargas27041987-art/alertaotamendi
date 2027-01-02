@@ -48,7 +48,7 @@ async function getNativeFcmToken() {
 }
 
 const categories = [
-  { icon: "🚨", title: "Delito / Robo", label: "Hurto / Robo", helper: "Sustracción, intento de sustracción o hecho delictivo en curso", color: "bg-red-500" },
+  { icon: "🚨", title: "Delito / Robo", label: "Hurto / Robo / Disturbio", helper: "Sustracción, intento de robo, peleas o disturbios", color: "bg-red-500" },
   { icon: "👤", title: "Persona sospechosa", label: "Persona sospechosa", helper: "Conducta o presencia que te genera preocupación", color: "bg-orange-500" },
   { icon: "🚗", title: "Vehículo sospechoso", label: "Vehículo sospechoso", helper: "Vehículo en situación inusual o sospechosa", color: "bg-yellow-500" },
   { icon: "⚠️", title: "Accidente", label: "Accidente", helper: "Siniestro vial o situación con personas heridas", color: "bg-blue-500" },
@@ -669,7 +669,7 @@ export default function Home() {
             showToast(
               report.id,
               important ? "Alerta OTAM · 🚨 Alerta cercana" : "Alerta OTAM · ℹ️ Aviso cerca tuyo",
-              `${report.category} a aproximadamente ${distance.toFixed(1)} km de tu ubicación.`,
+              `${categories.find(category => category.title === report.category)?.label ?? report.category} a aproximadamente ${distance.toFixed(1)} km de tu ubicación.`,
               important
             );
           }
@@ -2025,7 +2025,7 @@ export default function Home() {
                   </div>
                   <textarea id="report-description" ref={descriptionRef} value={description} disabled={sending}
                     maxLength={1000} onChange={(e) => setDescription(e.target.value)}
-                    placeholder={selected === PET_CATEGORY ? "Nombre, especie, pelaje, collar y lugar donde se perdió o encontró…" : "Describí brevemente lo que está pasando…"}
+                    placeholder={selected === PET_CATEGORY ? "Nombre, especie, pelaje, collar y lugar donde se perdió o encontró…" : selected === "Delito / Robo" ? "Contá brevemente qué pasó: hurto, robo, pelea o disturbio…" : "Describí brevemente lo que está pasando…"}
                     className="citizen-report-description mt-1 w-full resize-none rounded-xl border border-slate-700 bg-slate-950 p-2.5 text-base outline-none placeholder:text-slate-500 focus:border-red-500" />
                 </div>
 

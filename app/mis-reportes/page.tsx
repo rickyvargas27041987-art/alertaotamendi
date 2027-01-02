@@ -80,7 +80,7 @@ export default function MisReportesPage() {
       {!loading && !error && !selected.length && <div className="mt-3 rounded-xl border border-slate-800 bg-slate-900 p-5 text-center text-sm text-slate-400">{tab === "active" ? "No tenés reportes activos." : "No tenés reportes finalizados."}</div>}
       <section className="mt-3 space-y-2" aria-label={tab === "active" ? "Reportes activos" : "Historial de reportes"}>
         {current.items.map((report: Report) => <article key={report.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 p-3">
-          <div className="min-w-0"><h2 className="text-sm font-bold">{report.category === "Delito / Robo" ? "Hurto / Robo" : report.category}</h2>
+          <div className="min-w-0"><h2 className="text-sm font-bold">{report.category === "Delito / Robo" ? "Hurto / Robo / Disturbio" : report.category}</h2>
           <p className="mt-1 text-xs text-slate-400">#{report.id} · {new Date(report.createdAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</p></div>
           <span className={`shrink-0 rounded-lg border px-2 py-1 text-xs font-bold ${estadoClass(report.status)}`}>{estadoTexto(report.status)}</span>
         </article>)}

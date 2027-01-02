@@ -126,7 +126,7 @@ export async function syncOperationalIncidentFromReport(
     incidentPriority(report.category);
 
   const title =
-    `${report.category} · Reporte #${report.id}`;
+    `${report.category === "Delito / Robo" ? "Hurto / Robo / Disturbio" : report.category} · Reporte #${report.id}`;
 
   const existing =
     await prisma.operationalIncident.findFirst({
