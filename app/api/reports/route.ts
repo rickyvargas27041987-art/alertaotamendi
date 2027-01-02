@@ -7,6 +7,9 @@ import { canOperateReport, canViewReport, getMonitorActor } from "@/lib/monitorA
 import { notifyOperationalResponders, notifyPreventivePolice } from "@/lib/operationalNotifications";
 import { calcularDistanciaKm,sendWebPush,} from "@/lib/webPush";
 import { sendFcmNotification } from "@/lib/fcm";
+import { canonicalJurisdiction } from "@/lib/reportJurisdiction.mjs";
+import { localidadesArgentina } from "@/app/data/localidadesArgentina";
+import { ownedMediaPath } from "@/lib/reportMediaRetention.mjs";
 import { resolveJurisdiction } from "@/lib/jurisdiction";
 import { consumeRateLimit } from "@/lib/rateLimit";
 import { evaluateTrackingMatches } from "@/lib/trackingMatcher";
@@ -39,7 +42,7 @@ function validMediaUrl(value: string | null) {
     const supabase = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || "https://invalid.local");
     return media.protocol === "https:" &&
       media.host === supabase.host &&
-      media.pathname.includes("/storage/v1/object/public/alertas/");
+      media.pathname.startsWith("/storage/v1/object/public/alertas/") && !media.search && !media.hash && !media.pathname.includes("%");
   } catch {
     return false;
   }
@@ -733,12 +736,12 @@ export async function GET(request: Request) {
         return NextResponse.json({ success: true, total: institutionalReports.length, reports: institutionalReports });
       }
 
+      const pendingCleanup = actor.role==="ADMIN" ? new Set((await prisma.reportMediaCleanup.findMany({where:{status:"pending"},select:{reportId:true},distinct:["reportId"]})).map(job=>job.reportId)) : null;
       return NextResponse.json(
         {
           success: true,
-          total:
-            reports.length,
-          reports,
+          total: reports.length,
+          reports: pendingCleanup ? reports.map(report=>({...report,mediaCleanupPending:pendingCleanup.has(report.id)})) : reports,
         }
       );
     }
@@ -987,8 +990,13 @@ export async function POST(
        GUARDAR REPORTE
     ----------------------------------------------------- */
 
-    const newReport =
-      await prisma.report.create(
+    // A retired signed-upload path can never be reused by a new report.
+    // Acquire short per-object locks only for attachments, never during storage I/O.
+    const mediaPaths = [...new Set([imageUrl,videoUrl,audioUrl].map(url=>ownedMediaPath(url,process.env.NEXT_PUBLIC_SUPABASE_URL)).filter((path):path is string=>Boolean(path)))].sort();
+    const newReport = await prisma.$transaction(async tx => {
+      for (const path of mediaPaths) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${path}, 0))`;
+      if (mediaPaths.length && await tx.reportMediaCleanup.count({where:{path:{in:mediaPaths}}})) return null;
+      return tx.report.create(
         {
           data: {
             category,
@@ -1010,6 +1018,8 @@ export async function POST(
           },
         }
       );
+    });
+    if (!newReport) return NextResponse.json({success:false,message:"Un archivo ya fue retirado. Volvé a adjuntarlo antes de enviar."},{status:400});
 
     console.log(
       `[REPORT] Nueva alerta #${newReport.id} · ${newReport.category}`
@@ -1026,10 +1036,14 @@ export async function POST(
           await new Promise((resolve) => setTimeout(resolve, 750));
           jurisdiction = await resolveJurisdiction(latitude, longitude);
         }
-        const enrichedReport = await prisma.report.update({
-          where: { id: newReport.id },
-          data: jurisdiction,
+        const confirmed = canonicalJurisdiction(jurisdiction,localidadesArgentina) ?? (jurisdiction.province && jurisdiction.district ? jurisdiction : null);
+        // Never overwrite a jurisdiction recovered by a national administrator
+        // while the initial background geocoding was still running.
+        if (confirmed) await prisma.report.updateMany({
+          where: { id: newReport.id, province: null, district: null, locality: null },
+          data: confirmed,
         });
+        const enrichedReport = await prisma.report.findUniqueOrThrow({ where: { id: newReport.id } });
 
         if (isPet) { await evaluatePetMatches(newReport.id); return; }
         const tasks: Promise<unknown>[] = [];

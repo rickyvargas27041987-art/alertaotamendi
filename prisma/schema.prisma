@@ -1066,3 +1066,15 @@ model TrackingScan {
   @@id([reportId, type])
   @@index([status, nextAttemptAt, leaseUntil])
 }
+
+// Durable, auditable queue for explicitly approved removal of uneventful
+// historic report media. Report metadata and case history remain intact.
+model ReportMediaCleanup {
+  id Int @id @default(autoincrement())
+  reportId Int
+  path String @unique
+  status String @default("pending")
+  createdAt DateTime @default(now())
+  completedAt DateTime?
+  @@index([reportId, status])
+}

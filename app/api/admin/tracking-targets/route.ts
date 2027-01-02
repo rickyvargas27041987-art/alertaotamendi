@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { ownedMediaPath } from "@/lib/reportMediaRetention.mjs";
 import { isTrackingPhotoUrl } from "@/lib/trackingForm.mjs";
 import { audit, canManageCenter, getMonitorActor, type MonitorActor } from "@/lib/monitorAuth";
 
@@ -47,7 +48,13 @@ export async function POST(request: Request) {
     if (!province || !district) return NextResponse.json({ success: false, error: "La jurisdicción está incompleta." }, { status: 400 });
     if (!actorAllowsZone(actor, province, district, locality)) return NextResponse.json({ success: false, error: "No tenés permiso para crear seguimientos en esa jurisdicción." }, { status: 403 });
     if (imageUrl && !isTrackingPhotoUrl(imageUrl, process.env.NEXT_PUBLIC_SUPABASE_URL)) return NextResponse.json({ success: false, error: "La foto debe cargarse desde el formulario de seguimiento." }, { status: 400 });
-    const target = await prisma.trackingTarget.create({ data: {
+    const target = await prisma.$transaction(async tx=>{
+      const path=ownedMediaPath(imageUrl,process.env.NEXT_PUBLIC_SUPABASE_URL);
+      if(path){
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${path}, 0))`;
+        if(await tx.reportMediaCleanup.findUnique({where:{path}}))return null;
+      }
+      return tx.trackingTarget.create({ data: {
       type, title, reason, description: clean(body.description), imageUrl, province, district, locality, active: true,
       createdById: actor.id, createdByName: actor.name,
       personAge: type === "PERSON" ? clean(body.personAge) : null,
@@ -59,6 +66,8 @@ export async function POST(request: Request) {
       vehicleType: type === "VEHICLE" ? clean(body.vehicleType) : null,
       distinctive: type === "VEHICLE" ? clean(body.distinctive) : null,
     }});
+    });
+    if(!target)return NextResponse.json({success:false,error:"La foto fue retirada. Cargá una nueva."},{status:409});
     await audit(actor, "TRACKING_TARGET_CREATED", `${type === "PERSON" ? "Persona" : "Vehículo"} #${target.id}: ${title}`);
     return NextResponse.json({ success: true, target }, { status: 201 });
   } catch (error) {

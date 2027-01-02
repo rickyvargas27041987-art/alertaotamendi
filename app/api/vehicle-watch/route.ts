@@ -344,14 +344,17 @@ export async function POST(
     // CREAR VEHÍCULO EN SEGUIMIENTO
     // -----------------------------------------------------
 
-    const vehicle =
-      await prisma.vehicleWatch.create({
+    const vehicle = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Report" WHERE id = ${report.id} FOR UPDATE`;
+      const fresh = await tx.report.findUnique({where:{id:report.id},select:{imageUrl:true}});
+      if (!fresh?.imageUrl || fresh.imageUrl !== report.imageUrl) return null;
+      return tx.vehicleWatch.create({
         data: {
           sourceReportId:
             report.id,
 
           imageUrl:
-            report.imageUrl,
+            fresh.imageUrl,
 
           active: true,
 
@@ -385,6 +388,8 @@ export async function POST(
         },
       });
 
+    });
+    if (!vehicle) return NextResponse.json({success:false,error:"La foto ya no está disponible."},{status:409});
     await audit(actor, "VEHICLE_WATCH_CREATED", `Seguimiento #${vehicle.id}`, report.id);
 
     return NextResponse.json({

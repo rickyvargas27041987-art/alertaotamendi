@@ -5,6 +5,10 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import { brandIcon } from "@/lib/brand";
 import { connectionStatus, needsReview, reconcileAlerts, reportPriority } from "@/lib/monitorReliability.mjs";
+import { isImmediateReport, isOlderVerified, compareImmediate, isArchivedReport, isRetentionCandidate } from "@/lib/reportDesk.mjs";
+import { missingJurisdiction, validReportCoordinates } from "@/lib/reportJurisdiction.mjs";
+import ReportRetentionButton from "../components/ReportRetentionButton";
+import ReportJurisdictionEditor from "../components/ReportJurisdictionEditor";
 import PersonPatternAlerts from "../components/PersonPatternAlerts";
 import OperationalStatistics from "../components/OperationalStatistics";
 import OperationalAccessPanel from "../components/OperationalAccessPanel";
@@ -26,6 +30,7 @@ type Report = {
   imageUrl: string | null;
   videoUrl: string | null;
   audioUrl: string | null;
+  mediaCleanupPending?: boolean;
   createdAt: string;
   updatedAt?: string;
   acknowledgedAt?: string | null;
@@ -85,25 +90,6 @@ type VehicleWatch = {
   active: boolean;
   createdAt: string;
   updatedAt: string;
-};
-
-const PRIORIDAD_ESTADO: Record<string, number> = {
-  pendiente: 1,
-  en_analisis: 2,
-  verificada: 3,
-  resuelta: 4,
-  descartada: 5,
-};
-
-const PRIORIDAD_CATEGORIA: Record<string, number> = {
-  Emergencia: 1,
-  "Delito / Robo": 2,
-  Accidente: 3,
-  Incendio: 4,
-  "Defensa Civil": 5,
-  "Vehículo sospechoso": 6,
-  "Persona sospechosa": 7,
-  "Mascotas perdidas": 8,
 };
 
 const CATEGORIES = [
@@ -237,6 +223,10 @@ const [aiError, setAiError] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState("todas");
   const [onlyUnreviewed, setOnlyUnreviewed] = useState(false);
   const [onlyUnassignedJurisdiction, setOnlyUnassignedJurisdiction] = useState(false);
+  const [deskFocus, setDeskFocus] = useState<"all"|"immediate"|"older"|"archive"|"overdue"|"cleanup"|"any"|"locality">("all");
+  const [repairBusy,setRepairBusy] = useState(false);
+  const [repairAttempted,setRepairAttempted] = useState<number[]>([]);
+  const [repairNotice,setRepairNotice] = useState<string[]>([]);
   const [listLimit, setListLimit] = useState(12);
   const [vehicleWatches, setVehicleWatches] = useState<VehicleWatch[]>([]);
   const [vehicleWatchLoading, setVehicleWatchLoading] = useState(false);
@@ -764,46 +754,56 @@ const [aiError, setAiError] = useState<string | null>(null);
     setCategoryFilter("todas");
     setOnlyUnreviewed(false);
     setOnlyUnassignedJurisdiction(false);
+    setDeskFocus("all");
     setListLimit(12);
   }
 
-  const totals = useMemo(() => {
-    return {
+  const currentMinute = Math.floor(now.getTime() / 60000) * 60000;
+  const immediateReports = useMemo(() => reports.filter(r => isImmediateReport(r,currentMinute)).sort(compareImmediate), [reports,currentMinute]);
+  const recentReports = useMemo(() => reports.filter(r=>!isArchivedReport(r,currentMinute)),[reports,currentMinute]);
+  const archivedReports = useMemo(() => reports.filter(r=>isArchivedReport(r,currentMinute)),[reports,currentMinute]);
+  const overdue = useMemo(() => immediateReports.filter(r=>isArchivedReport(r,currentMinute)),[immediateReports,currentMinute]);
+  const olderVerified = useMemo(() => recentReports.filter(r => isOlderVerified(r,currentMinute)), [recentReports,currentMinute]);
+  const cleanupCandidates = useMemo(()=>archivedReports.filter(r=>isRetentionCandidate(r,currentMinute)&&Boolean(r.imageUrl||r.videoUrl||r.audioUrl||r.mediaCleanupPending)),[archivedReports,currentMinute]);
+  const totals = useMemo(() => ({
       total: reports.length,
-      pending: reports.filter((r) => r.status === "pendiente").length,
-      inAnalysis: reports.filter((r) => r.status === "en_analisis").length,
-      verified: reports.filter((r) => r.status === "verificada").length,
-      resolved: reports.filter((r) => r.status === "resuelta").length,
-      critical: reports.filter((r) => esActiva(r.status) && reportPriority(r) === "critical").length,
-      high: reports.filter((r) => esActiva(r.status) && reportPriority(r) === "high").length,
-      normal: reports.filter((r) => esActiva(r.status) && ["medium", "low"].includes(reportPriority(r))).length,
-      unassignedJurisdiction: reports.filter((r) => !r.province || !r.district).length,
-    };
-  }, [reports]);
+      pending: reports.filter(r => r.status === "pendiente").length,
+      inAnalysis: reports.filter(r => r.status === "en_analisis").length,
+      verified: reports.filter(r => r.status === "verificada").length,
+      resolved: reports.filter(r => r.status === "resuelta").length,
+      critical: immediateReports.filter(r => reportPriority(r) === "critical").length,
+      high: immediateReports.filter(r => reportPriority(r) === "high").length,
+      normal: immediateReports.filter(r => ["medium","low"].includes(reportPriority(r))).length,
+      unassignedJurisdiction: reports.filter(missingJurisdiction).length,
+      activeUnassigned: immediateReports.filter(missingJurisdiction).length,
+  }), [reports,immediateReports]);
+  const visibleImmediate = immediateReports.filter(r=>!isArchivedReport(r,currentMinute) && (!emergencyMode || ["critical","high"].includes(reportPriority(r))));
+  const attentionReports = visibleImmediate.slice(0,5);
 
-  const attentionReports = useMemo(
-    () =>
-      [...reports]
-        .filter((r) => esActiva(r.status))
-        .sort((a, b) => {
-          const review = Number(needsReview(b)) - Number(needsReview(a));
-          if (review) return review;
-          const pa = PRIORIDAD_ESTADO[a.status] ?? 99;
-          const pb = PRIORIDAD_ESTADO[b.status] ?? 99;
-          if (pa !== pb) return pa - pb;
-
-          const ca = PRIORIDAD_CATEGORIA[a.category] ?? 99;
-          const cb = PRIORIDAD_CATEGORIA[b.category] ?? 99;
-          if (ca !== cb) return ca - cb;
-
-          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-        })
-        .slice(0, 5),
-    [reports]
-  );
+  function jurisdictionSaved(updated: Pick<Report,"id"|"province"|"district"|"locality"|"updatedAt">) {
+    mutationRevision.current++;
+    setReports(prev=>prev.map(r=>r.id===updated.id?{...r,...updated}:r));
+    setSelectedReport(prev=>prev?.id===updated.id?{...prev,...updated}:prev);
+  }
+  async function recoverBatch(ids:number[]) {
+    if (!ids.length || repairBusy) return;
+    if (!window.confirm(`Consultar las coordenadas de ${ids.length} reportes? Solo se guardarán jurisdicciones reconocidas en el catálogo. No se reenviarán alertas.`)) return;
+    setRepairBusy(true);setRepairNotice([]);
+    try {
+      const response=await fetch("/api/admin/report-jurisdiction",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"recover",ids})});
+      const data=await response.json();
+      if(!response.ok||!data.success||!Array.isArray(data.results)) {setRepairNotice([data.error||"No se confirmó la recuperación."]);return;}
+      setRepairAttempted(prev=>[...new Set([...prev,...ids])]);
+      const saved=data.results.filter((r:{success:boolean})=>r.success);
+      saved.forEach((r:{report:Pick<Report,"id"|"province"|"district"|"locality"|"updatedAt">})=>jurisdictionSaved(r.report));
+      setRepairNotice([`${saved.length} de ${ids.length} recuperados.`,...data.results.filter((r:{success:boolean})=>!r.success).map((r:{id:number;error:string})=>`#${r.id}: ${r.error}`)]);
+      await loadReports();
+    } catch {setRepairNotice(["No se confirmó la recuperación. Actualizá antes de reintentar."]);}
+    finally {setRepairBusy(false);}
+  }
 
   const mapReports = useMemo(() => {
-    const current = Date.now();
+    const current = currentMinute;
 
     return reports.filter((report) => {
       if (!esActiva(report.status)) return false;
@@ -822,12 +822,11 @@ const [aiError, setAiError] = useState<string | null>(null);
       if (mapPeriod === "6h") return diffHours <= 6;
       if (mapPeriod === "12h") return diffHours <= 12;
       if (mapPeriod === "24h") return diffHours <= 24;
-      if (mapPeriod === "mes") return diffHours <= 24 * 30;
-      if (mapPeriod === "anio") return diffHours <= 24 * 365;
+      if (mapPeriod === "week") return diffHours <= 24 * 7;
 
       return true;
     });
-  }, [reports, mapPeriod, emergencyMode]);
+  }, [reports, mapPeriod, emergencyMode,currentMinute]);
 
   const filteredReports = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -835,7 +834,15 @@ const [aiError, setAiError] = useState<string | null>(null);
     return reports.filter((report) => {
       if (emergencyMode && !["critical", "high"].includes(reportPriority(report))) return false;
       if (onlyUnreviewed && !alertasSinRevisar.includes(report.id)) return false;
-      if (onlyUnassignedJurisdiction && report.province && report.district) return false;
+      if (onlyUnassignedJurisdiction && !missingJurisdiction(report)) return false;
+      const archived = isArchivedReport(report,currentMinute);
+      if (deskFocus === "all" && !onlyUnassignedJurisdiction && archived) return false;
+      if (deskFocus === "immediate" && (archived || !isImmediateReport(report,currentMinute))) return false;
+      if (deskFocus === "older" && (archived || !isOlderVerified(report,currentMinute))) return false;
+      if (deskFocus === "archive" && !archived) return false;
+      if (deskFocus === "overdue" && (!archived || !isImmediateReport(report,currentMinute))) return false;
+      if (deskFocus === "cleanup" && (!isRetentionCandidate(report,currentMinute)||!Boolean(report.imageUrl||report.videoUrl||report.audioUrl||report.mediaCleanupPending))) return false;
+      if (deskFocus === "locality" && (missingJurisdiction(report)||Boolean(report.locality?.trim()))) return false;
       if (statusFilter !== "todos" && report.status !== statusFilter) return false;
       if (categoryFilter !== "todas" && report.category !== categoryFilter) return false;
       if (!term) return true;
@@ -850,8 +857,9 @@ const [aiError, setAiError] = useState<string | null>(null);
         report.category.toLowerCase().includes(term) ||
         (report.description ?? "").toLowerCase().includes(term)
       );
-    });
-  }, [reports, search, statusFilter, categoryFilter, onlyUnreviewed, onlyUnassignedJurisdiction, alertasSinRevisar, emergencyMode]);
+    }).sort((a,b)=>["immediate","overdue"].includes(deskFocus)?compareImmediate(a,b):new Date(b.createdAt).getTime()-new Date(a.createdAt).getTime());
+  }, [reports, search, statusFilter, categoryFilter, onlyUnreviewed, onlyUnassignedJurisdiction, alertasSinRevisar, emergencyMode, deskFocus,currentMinute]);
+  const recoverableBatch = filteredReports.filter(r=>missingJurisdiction(r)&&validReportCoordinates(r)&&!repairAttempted.includes(r.id)&&currentMinute-new Date(r.createdAt).getTime()>=60000).slice(0,5).map(r=>r.id);
 
   const historyReports = useMemo(() => {
     const term = historySearch.trim().toLowerCase();
@@ -1066,18 +1074,18 @@ const [aiError, setAiError] = useState<string | null>(null);
 
 
         <section aria-label="Resumen operativo" className="monitor-summary">
-          <div className="monitor-metric border-red-500/40 bg-red-950/35 text-red-200" title="Prioridad crítica activa">
+          <div className="monitor-metric border-red-500/40 bg-red-950/35 text-red-200" title="Críticas sin cerrar, sin límite de antigüedad">
             <span>🔴 Críticas</span><strong>{totals.critical}</strong>
           </div>
-          <div className="monitor-metric border-orange-500/30 bg-orange-950/25 text-orange-200" title="Accidentes e incendios activos"><span>🟠 Altas</span><strong>{totals.high}</strong></div>
-          <div className="monitor-metric border-yellow-500/30 bg-yellow-950/20 text-yellow-200" title="Alertas normales activas"><span>🟡 Normales</span><strong>{totals.normal}</strong></div>
-          <button onClick={() => { resetDeskReportFilters(); setStatusFilter("pendiente"); showDeskReports(); }} className="monitor-metric border-slate-700 bg-slate-900 text-orange-200 hover:bg-slate-800"><span>Pendientes</span><strong>{totals.pending}</strong></button>
+          <div className="monitor-metric border-orange-500/30 bg-orange-950/25 text-orange-200" title="Prioridad alta sin cerrar"><span>🟠 Altas</span><strong>{totals.high}</strong></div>
+          <div className="monitor-metric border-yellow-500/30 bg-yellow-950/20 text-yellow-200" title="Normales que requieren atención; verificadas hasta 24 horas"><span>🟡 Normales</span><strong>{totals.normal}</strong></div>
+          <button onClick={() => { resetDeskReportFilters(); setStatusFilter("pendiente"); setDeskFocus("any"); showDeskReports(); }} className="monitor-metric border-slate-700 bg-slate-900 text-orange-200 hover:bg-slate-800"><span>Pendientes</span><strong>{totals.pending}</strong></button>
           {alertasSinRevisar.length > 0 && (
-              <button onClick={() => { resetDeskReportFilters(); setOnlyUnreviewed(true); showDeskReports(); }} className="rounded-lg bg-red-600 px-2 py-1 text-white font-bold">{alertasSinRevisar.length} sin revisar</button>
+              <button onClick={() => { resetDeskReportFilters(); setOnlyUnreviewed(true); setDeskFocus("any"); showDeskReports(); }} className="rounded-lg bg-red-600 px-2 py-1 text-white font-bold">{alertasSinRevisar.length} sin revisar</button>
             )}
-          <button onClick={() => { resetDeskReportFilters(); setStatusFilter("en_analisis"); showDeskReports(); }} className="monitor-metric border-slate-700 bg-slate-900 text-blue-200 hover:bg-slate-800"><span>En análisis</span><strong>{totals.inAnalysis}</strong></button>
+          <button onClick={() => { resetDeskReportFilters(); setStatusFilter("en_analisis"); setDeskFocus("any"); showDeskReports(); }} className="monitor-metric border-slate-700 bg-slate-900 text-blue-200 hover:bg-slate-800"><span>En análisis</span><strong>{totals.inAnalysis}</strong></button>
           {currentUser?.role === "ADMIN" && totals.unassignedJurisdiction > 0 && (
-            <button onClick={() => { resetDeskReportFilters(); setOnlyUnassignedJurisdiction(!onlyUnassignedJurisdiction); showDeskReports(); }} aria-pressed={onlyUnassignedJurisdiction} className={`monitor-metric border-amber-500/40 text-amber-100 ${onlyUnassignedJurisdiction ? "bg-amber-800" : "bg-amber-950/35 hover:bg-amber-950/60"}`} title="Revisar alertas sin jurisdicción"><span>⚠ Sin jurisdicción</span><strong>{totals.unassignedJurisdiction}</strong></button>
+            <button onClick={() => { resetDeskReportFilters(); setOnlyUnassignedJurisdiction(!onlyUnassignedJurisdiction); showDeskReports(); }} aria-pressed={onlyUnassignedJurisdiction} className={`monitor-metric border-amber-500/40 text-amber-100 ${onlyUnassignedJurisdiction ? "bg-amber-800" : "bg-amber-950/35 hover:bg-amber-950/60"}`} title={`${totals.activeUnassigned} en atención inmediata; incluye histórico`}><span>⚠ Sin jurisdicción</span><strong>{totals.unassignedJurisdiction}</strong></button>
           )}
           <div className="monitor-sync" title="Actualización automática: 3 segundos"><span role="status" className={connection === "online" ? "text-emerald-400 font-semibold" : "text-amber-300 font-bold"}>{connection === "online" ? "● EN LÍNEA" : connection === "connecting" ? "● CONECTANDO" : "⚠ SIN SINCRONIZACIÓN"}</span><span className="text-slate-400">{lastUpdated ? lastUpdated.toLocaleTimeString("es-AR") : "—"}</span></div>
         </section>
@@ -1096,9 +1104,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                 <option value="6h">Últimas 6 horas</option>
                 <option value="12h">Últimas 12 horas</option>
                 <option value="24h">Últimas 24 horas</option>
-                <option value="mes">Último mes</option>
-                <option value="anio">Último año</option>
-                <option value="todas">Todas</option>
+                <option value="week">Últimos 7 días</option>
               </select>
             </div>
 
@@ -1117,8 +1123,8 @@ const [aiError, setAiError] = useState<string | null>(null);
 
           <aside className="monitor-side rounded-2xl border border-slate-800 bg-slate-900/60" aria-label="Panel de operaciones">
             <div className="monitor-tabs" aria-label="Vistas de operaciones">
-              <button type="button" aria-pressed={deskPanel === "priority"} onClick={() => setDeskPanel("priority")}>Prioridad <span>{attentionReports.length}</span></button>
-              <button type="button" aria-pressed={deskPanel === "reports"} onClick={() => setDeskPanel("reports")}>Reportes <span>{totals.total}</span></button>
+              <button type="button" aria-pressed={deskPanel === "priority"} onClick={() => setDeskPanel("priority")}>Prioridad <span>{visibleImmediate.length}</span></button>
+              <button type="button" aria-pressed={deskPanel === "reports"} onClick={() => {resetDeskReportFilters();setDeskPanel("reports");}}>Reportes <span>{recentReports.length}</span></button>
               {!isInstitutional && <button type="button" aria-pressed={deskPanel === "vehicles"} onClick={() => setDeskPanel("vehicles")}>Vehículos <span>{vehicleWatches.length}</span></button>}
               {currentUser?.role === "ADMIN" && <button type="button" aria-pressed={deskPanel === "users"} onClick={() => setDeskPanel("users")} title="Altas y ubicación de usuarios de la app">App</button>}
             </div>
@@ -1129,13 +1135,16 @@ const [aiError, setAiError] = useState<string | null>(null);
                 <div>
                   <h2 className="text-sm font-black leading-5">Prioridad inmediata</h2>
                 </div>
-                <button onClick={() => { resetDeskReportFilters(); showDeskReports(); }} className="rounded-lg border border-slate-700 px-2 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800">Ver todos →</button>
+                <button onClick={() => { resetDeskReportFilters(); setDeskFocus("immediate"); showDeskReports(); }} className="rounded-lg border border-slate-700 px-2 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800">Ver todos →</button>
               </div>
 
+              {overdue.length>0&&<button onClick={()=>{resetDeskReportFilters();setDeskFocus("overdue");showDeskReports();}} className="mb-2 w-full rounded-lg border border-amber-700 bg-amber-950/40 p-2 text-left text-xs font-bold text-amber-200">⚠ Atención atrasada (+7 días): {overdue.length} →</button>}
+              {archivedReports.length>0&&<button onClick={()=>{resetDeskReportFilters();setDeskFocus("archive");showDeskReports();}} className="mb-2 w-full rounded-lg border border-slate-700 p-2 text-left text-xs text-slate-300">Archivo (+7 días): {archivedReports.length} →</button>}
+              {olderVerified.length > 0 && <button onClick={()=>{resetDeskReportFilters();setDeskFocus("older");showDeskReports();}} className="mb-2 w-full rounded-lg border border-slate-700 p-2 text-left text-xs text-slate-300">Verificadas anteriores (más de 24 h): {olderVerified.length} →</button>}
               <div className="space-y-2">
                 {attentionReports.length === 0 && (
                   <div className="rounded-2xl border border-emerald-500/20 bg-emerald-950/20 p-4 text-sm text-emerald-300">
-                    ✓ No hay alertas activas.
+                    ✓ No hay alertas de atención inmediata.
                   </div>
                 )}
 
@@ -1324,7 +1333,10 @@ const [aiError, setAiError] = useState<string | null>(null);
                 <span className="text-xs text-slate-400">{filteredReports.length} resultados</span>
               </div>
               <div className="monitor-report-totals text-[11px] text-slate-400">
-                <span>Total <b className="text-white">{totals.total}</b></span>
+                <span>Últimos 7 días <b className="text-white">{recentReports.length}</b></span>
+                <button className="text-cyan-200 underline" onClick={()=>{resetDeskReportFilters();setDeskFocus("archive");}}>Archivados ({archivedReports.length})</button>
+                {currentUser?.role==="ADMIN"&&<button className="text-amber-200 underline" onClick={()=>{resetDeskReportFilters();setDeskFocus("locality");}}>Sin localidad</button>}
+                {currentUser?.role==="ADMIN"&&cleanupCandidates.length>0&&<button className="text-amber-200 underline" onClick={()=>{resetDeskReportFilters();setDeskFocus("cleanup");}}>Candidatos a depuración ({cleanupCandidates.length})</button>}
                 <span>Verificadas <b className="text-violet-300">{totals.verified}</b></span>
                 <span>Resueltas <b className="text-emerald-300">{totals.resolved}</b></span>
               </div>
@@ -1380,9 +1392,20 @@ const [aiError, setAiError] = useState<string | null>(null);
             </div>
           </div>
 
+          {deskFocus !== "all" && <button onClick={()=>setDeskFocus("all")} className="rounded-lg border border-cyan-800 p-2 text-left text-xs text-cyan-200">{({immediate:"Solo atención inmediata",older:"Verificadas anteriores",archive:"Archivo · más de 7 días",overdue:"Atención atrasada · más de 7 días",cleanup:"Candidatos a depuración · requieren revisión",any:"Todas las fechas",locality:"Localidad sin confirmar"} as const)[deskFocus]} · Quitar filtro ✕</button>}
           {onlyUnassignedJurisdiction && (
-            <button onClick={() => setOnlyUnassignedJurisdiction(false)} className="monitor-unassigned rounded-lg border border-amber-500/40 bg-amber-950/30 px-2 py-1.5 text-xs text-amber-200 text-left">⚠ Sin jurisdicción · Quitar filtro ✕</button>
+            <div className="monitor-unassigned rounded-lg border border-amber-500/40 bg-amber-950/30 p-2 text-xs text-amber-200 space-y-2">
+              <button onClick={() => setOnlyUnassignedJurisdiction(false)}>⚠ Sin jurisdicción · Quitar filtro ✕</button>
+              {currentUser?.role==="ADMIN" && <>
+                <p>{totals.activeUnassigned} requieren atención · {totals.unassignedJurisdiction-totals.activeUnassigned} restantes (incluye archivo). Abrí cada detalle para confirmar una zona manualmente.</p>
+                <button className="underline text-cyan-200" onClick={()=>{resetDeskReportFilters();setDeskFocus("locality");}}>Revisar también reportes con partido pero sin localidad</button>
+                <div className="flex flex-wrap gap-2"><button disabled={repairBusy||!recoverableBatch.length} onClick={()=>void recoverBatch(recoverableBatch)} className="rounded-lg bg-cyan-800 px-2 py-1.5 font-bold text-white disabled:opacity-40">{repairBusy?"Recuperando por GPS…":`Recuperar por GPS (${recoverableBatch.length})`}</button>
+                {repairAttempted.length>0&&<button disabled={repairBusy} onClick={()=>{setRepairAttempted([]);setRepairNotice([]);}} className="rounded-lg border border-slate-600 px-2 py-1.5">Reintentar fallidos</button>}</div>
+                {repairNotice.length>0&&<div role="status" className="max-h-24 overflow-auto space-y-1">{repairNotice.map((n,i)=><p key={i}>{n}</p>)}</div>}
+              </>}
+            </div>
           )}
+          {deskFocus==="cleanup"&&<p className="rounded-lg border border-amber-800 bg-amber-950/30 p-2 text-xs text-amber-200">Se conservan los pendientes y los casos importantes no descartados. Estos reportes descartados o resueltos de prioridad normal tienen más de 7 días, incluyendo desde su cierre si hay fecha registrada. Solo se retiran sus archivos tras confirmar que no están vinculados a otros casos.</p>}
           {loading ? (
             <div className="mt-2 rounded-xl bg-slate-950 p-4 text-center text-slate-400">Cargando alertas…</div>
           ) : (
@@ -1417,6 +1440,8 @@ const [aiError, setAiError] = useState<string | null>(null);
                       <p className={`mt-1 text-xs text-slate-300 ${isInstitutional ? "" : "line-clamp-2"}`}>{report.description || "Detalle protegido · vista institucional"}</p>
                       <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-slate-500">
                         <span>{formatDate(report.createdAt)}</span>
+                        {isArchivedReport(report,currentMinute)&&<span className="text-cyan-300">Archivado</span>}
+                        {currentUser?.role==="ADMIN" && missingJurisdiction(report) && <span className="text-amber-300">⚠ Sin jurisdicción</span>}
                         {report.imageUrl && <span>📷 Foto</span>}
                         {report.videoUrl && <span>🎥 Video</span>}
                         {report.audioUrl && <span>🎤 Audio</span>}
@@ -1440,6 +1465,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                     </div>
                   </div>
 
+                  {currentUser?.role==="ADMIN" && deskFocus==="cleanup" && <ReportRetentionButton id={report.id} onSaved={()=>{mutationRevision.current++;void loadReports();}}/>}
                   {!isInstitutional && openActionsId === report.id && (
                     <div className="mt-2 flex flex-wrap gap-1.5 border-t border-slate-800 pt-2">
                       <button onClick={() => void changeStatus(report.id, "en_analisis")} disabled={updatingId === report.id} className="rounded-xl bg-blue-600 px-2 py-1.5 text-xs font-semibold disabled:opacity-50">🔎 En análisis</button>
@@ -1598,6 +1624,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                     )}
                   </div>
                 )}
+                {currentUser?.role==="ADMIN" && <ReportJurisdictionEditor key={selectedReport.id} report={selectedReport} onSaved={jurisdictionSaved}/>}
                 {(selectedReport.imageUrl || selectedReport.videoUrl || selectedReport.audioUrl) && (
                   <div className="ops-evidence space-y-2">
                     <h3 className="font-bold">Evidencia recibida</h3>
@@ -1695,7 +1722,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                       <div key={event.id} className="relative rounded-xl bg-slate-950 p-3">
                         <span className="absolute -left-[23px] top-4 h-3 w-3 rounded-full border-2 border-violet-300 bg-slate-950" />
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <b className="text-sm text-slate-200">{event.action === "REPORT_CREATED" ? "Alerta recibida" : event.action === "REPORT_CLAIMED" ? "Operador asignado" : event.action === "REPORT_STATUS_CHANGED" ? "Estado actualizado" : event.action === "REPORT_ACKNOWLEDGED" ? "Alerta revisada" : event.action === "REPORT_RELEASED" ? "Alerta liberada" : "Actividad registrada"}</b>
+                          <b className="text-sm text-slate-200">{event.action === "REPORT_CREATED" ? "Alerta recibida" : event.action === "REPORT_CLAIMED" ? "Operador asignado" : event.action === "REPORT_STATUS_CHANGED" ? "Estado actualizado" : event.action === "REPORT_ACKNOWLEDGED" ? "Alerta revisada" : event.action === "REPORT_RELEASED" ? "Alerta liberada" : event.action === "REPORT_JURISDICTION_ASSIGNED" ? "Jurisdicción asignada" : "Actividad registrada"}</b>
                           <span className="text-[11px] text-slate-500">{formatDate(event.createdAt)}</span>
                         </div>
                         <p className="mt-1 text-xs text-slate-400">{event.details || event.actorName} · {event.actorName}</p>
