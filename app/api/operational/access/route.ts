@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
-  SERVICE_TYPES,
   codesMatch,
-  configZones,
+  operationalConfigHasAccess,
   createOperationalToken,
   hashOperationalToken,
   operationalAudit,
@@ -11,9 +10,8 @@ import {
   operationalCookieOptions,
   OPERATIONAL_COOKIE,
   serviceTypeForOrganizationType,
-  type ServiceType,
 } from "@/lib/operationalAccess";
-import { centerLicenseInclude, monitoringHasAccess } from "@/lib/centerLicense";
+import { centerLicenseInclude } from "@/lib/centerLicense";
 import { consumeRateLimit } from "@/lib/rateLimit";
 
 const MAX_ATTEMPTS = 5;
@@ -82,6 +80,7 @@ export async function POST(
 
     const configs =
       await prisma.operationalCodeConfig.findMany({
+        where: { organizationId: { not: null } },
         include: {
           ownerUser: {
             include: {
@@ -97,16 +96,10 @@ export async function POST(
         },
       });
 
-    const matches =
-      configs.filter(
-        (config) =>
-          codesMatch(
-            operationalCode(
-              config
-            ).code,
-            code
-          )
-      );
+    const matches = configs
+      .filter(config => operationalConfigHasAccess(config))
+      .map(config => ({ config, current: operationalCode(config) }))
+      .filter(({ current }) => codesMatch(current.code, code));
 
     if (
       matches.length !== 1
@@ -123,147 +116,18 @@ export async function POST(
       );
     }
 
-    const config =
-      matches[0];
+    const { config, current } = matches[0];
 
-    if (
-      config.ownerUser &&
-      !monitoringHasAccess(
-        config.ownerUser
-      )
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "El acceso de este Centro no se encuentra habilitado.",
-        },
-        {
-          status: 403,
-        }
-      );
+    const organization = config.organization;
+    const serviceType = serviceTypeForOrganizationType(organization?.type);
+    if (!organization || !serviceType || !operationalConfigHasAccess(config)) {
+      return NextResponse.json({ success: false, error: "Solicitá un código vigente de tu organismo." }, { status: 403 });
     }
+    const agency = organization.name;
 
-    if (
-      config.organization &&
-      !config.organization
-        .active
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "Este organismo no se encuentra activo.",
-        },
-        {
-          status: 403,
-        }
-      );
+    if (current.expiresAt.getTime() <= Date.now()) {
+      return NextResponse.json({ success: false, error: "El código acaba de vencer. Solicitá el actual." }, { status: 401 });
     }
-
-    if (
-      !configZones(config)
-        .length
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "Este acceso todavía no tiene una jurisdicción asignada.",
-        },
-        {
-          status: 403,
-        }
-      );
-    }
-
-    let agency: string;
-    let serviceType:
-      ServiceType;
-
-    /*
-     * NUEVO FLUJO:
-     * si el código pertenece a un organismo real de la Red Operativa,
-     * la persona NO elige institución ni servicio.
-     */
-    if (
-      config.organization
-    ) {
-      const derivedServiceType =
-        serviceTypeForOrganizationType(
-          config.organization
-            .type
-        );
-
-      if (
-        !derivedServiceType
-      ) {
-        return NextResponse.json(
-          {
-            success: false,
-            error:
-              "Este tipo de organismo todavía no tiene acceso móvil habilitado.",
-          },
-          {
-            status: 403,
-          }
-        );
-      }
-
-      agency =
-        config.organization
-          .name;
-
-      serviceType =
-        derivedServiceType;
-    } else {
-      /*
-       * FLUJO ANTERIOR:
-       * se conserva temporalmente para no romper códigos existentes.
-       */
-      const legacyAgency =
-        String(
-          body.agency || ""
-        )
-          .trim()
-          .slice(0, 120);
-
-      const legacyServiceType =
-        String(
-          body.serviceType ||
-            ""
-        ) as ServiceType;
-
-      if (
-        legacyAgency.length <
-          2 ||
-        !SERVICE_TYPES.includes(
-          legacyServiceType
-        )
-      ) {
-        return NextResponse.json(
-          {
-            success: false,
-            error:
-              "Este código pertenece al acceso anterior. Completá institución y servicio.",
-          },
-          {
-            status: 400,
-          }
-        );
-      }
-
-      agency =
-        legacyAgency;
-
-      serviceType =
-        legacyServiceType;
-    }
-
-    const current =
-      operationalCode(
-        config
-      );
 
     const token =
       createOperationalToken();

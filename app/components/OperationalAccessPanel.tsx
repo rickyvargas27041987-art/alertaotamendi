@@ -10,6 +10,24 @@ type AccessSession = {
   createdAt: string;
   lastAccessAt: string;
   expiresAt: string;
+  alertsRegistered?: boolean;
+};
+
+type Intervention = {
+  id: number;
+  category: string;
+  locality: string | null;
+  district: string | null;
+  createdAt: string;
+  operationalState: { status: string; officerName: string; updatedAt: string } | null;
+};
+function interventionMatches(item: Intervention, filter: "all" | "pending" | "active" | "finished") {
+  const status = item.operationalState?.status ?? "pending";
+  return filter === "all" || (filter === "pending" ? status === "pending" : filter === "finished" ? status === "finished" : ["received", "en_route", "on_scene"].includes(status));
+}
+const interventionLabels: Record<string, string> = {
+  pending: "Pendiente", received: "Recibido", en_route: "En camino",
+  on_scene: "En el lugar", finished: "Finalizado", unavailable: "No disponible",
 };
 
 type Zone = {
@@ -94,6 +112,9 @@ export default function OperationalAccessPanel() {
   const [expiresAt, setExpiresAt] = useState("");
   const [sessions, setSessions] = useState<AccessSession[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
+  const [interventions, setInterventions] = useState<Intervention[]>([]);
+  const [lastUpdated, setLastUpdated] = useState("");
+  const [interventionFilter, setInterventionFilter] = useState<"all" | "pending" | "active" | "finished">("all");
 
   const supportedOrganizations = useMemo(
     () =>
@@ -138,6 +159,8 @@ export default function OperationalAccessPanel() {
       setExpiresAt(data.expiresAt || "");
       setSessions(Array.isArray(data.sessions) ? data.sessions : []);
       setZones(Array.isArray(data.zones) ? data.zones : []);
+      setInterventions(Array.isArray(data.interventions) ? data.interventions : []);
+      setLastUpdated(new Date().toLocaleTimeString("es-AR", { hour12: false }));
     } catch (err) {
       setError(
         err instanceof Error
@@ -148,6 +171,7 @@ export default function OperationalAccessPanel() {
       setExpiresAt("");
       setSessions([]);
       setZones([]);
+      setInterventions([]); setLastUpdated("");
     } finally {
       setLoading(false);
     }
@@ -190,6 +214,7 @@ export default function OperationalAccessPanel() {
         setExpiresAt("");
         setSessions([]);
         setZones([]);
+      setInterventions([]); setLastUpdated("");
         setLoading(false);
         return;
       }
@@ -228,12 +253,15 @@ export default function OperationalAccessPanel() {
       setZones(
         Array.isArray(organizationData.zones) ? organizationData.zones : []
       );
+      setInterventions(Array.isArray(organizationData.interventions) ? organizationData.interventions : []);
+      setLastUpdated(new Date().toLocaleTimeString("es-AR", { hour12: false }));
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
           : "No se pudo cargar el acceso móvil operativo."
       );
+      setCode(""); setExpiresAt(""); setSessions([]); setZones([]); setInterventions([]); setLastUpdated("");
     } finally {
       setLoading(false);
     }
@@ -249,6 +277,12 @@ export default function OperationalAccessPanel() {
     return () => window.clearTimeout(timer);
   }, [open, load]);
 
+  useEffect(() => {
+    if (!open || loading || !selectedOrganizationId) return;
+    const timer = window.setTimeout(() => void loadOrganization(selectedOrganizationId), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [open, loading, selectedOrganizationId, loadOrganization]);
+
   async function chooseOrganization(value: string) {
     const organizationId = Number(value);
 
@@ -257,8 +291,9 @@ export default function OperationalAccessPanel() {
       return;
     }
 
+    setCode(""); setExpiresAt(""); setSessions([]); setZones([]); setInterventions([]); setLastUpdated("");
     setSelectedOrganizationId(organizationId);
-    await loadOrganization(organizationId);
+    setInterventionFilter("all");
   }
 
   async function rotate() {
@@ -455,6 +490,7 @@ export default function OperationalAccessPanel() {
                     </p>
                   )}
 
+                  <button type="button" disabled={loading || !code} onClick={() => void navigator.clipboard.writeText(code).catch(() => setError("No se pudo copiar. Seleccioná el código manualmente."))} className="mt-4 mr-2 rounded-xl border border-cyan-700 px-4 py-3 text-sm font-black text-cyan-200 disabled:opacity-50">Copiar código</button>
                   <button
                     type="button"
                     disabled={loading || !code}
@@ -531,7 +567,8 @@ export default function OperationalAccessPanel() {
                             {serviceLabel[session.serviceType] ||
                               session.serviceType}
                           </p>
-                          <p className="mt-1 text-xs text-slate-600">
+                          <p className={`mt-1 text-xs font-semibold ${session.alertsRegistered ? "text-emerald-300" : "text-amber-300"}`}>{session.alertsRegistered ? "🔔 Avisos registrados" : "🔕 Sin avisos registrados"}</p>
+                          <p className="mt-1 text-xs text-slate-400">
                             Última consulta:{" "}
                             {new Date(session.lastAccessAt).toLocaleString(
                               "es-AR"
@@ -552,14 +589,32 @@ export default function OperationalAccessPanel() {
                   </div>
                 </div>
 
+                <section className="mt-4 rounded-2xl border border-slate-700 bg-slate-900 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-black">Intervenciones del organismo</h3>
+                    <span className="text-xs text-slate-400">{lastUpdated ? `Actualizado ${lastUpdated}` : "Sin datos confirmados"}</span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">Hasta 100 reportes abiertos de las últimas 12 h. Actualización cada 15 s.</p>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    {(["all", "pending", "active", "finished"] as const).map(key => {
+                      const count = interventions.filter(item => interventionMatches(item, key)).length;
+                      return <button type="button" key={key} aria-pressed={interventionFilter === key} onClick={() => setInterventionFilter(key)} className={`rounded-xl border p-2 text-left ${interventionFilter === key ? "border-cyan-500 bg-cyan-950" : "border-slate-700 bg-slate-950"}`}>
+                        <b className="block text-lg">{count}</b><span className="text-xs">{key === "all" ? "Todas" : key === "pending" ? "Pendientes" : key === "active" ? "En intervención" : "Finalizadas"}</span>
+                      </button>;
+                    })}
+                  </div>
+                  {interventions.filter(item => interventionMatches(item, interventionFilter)).map(item => (
+                    <article key={item.id} className="mt-2 rounded-xl border border-slate-800 bg-slate-950 p-3">
+                      <div className="flex flex-wrap justify-between gap-2"><b className="text-sm">#{item.id} · {item.category === "Delito / Robo" ? "Hurto / Robo / Disturbio" : item.category}</b><span className="rounded bg-cyan-950 px-2 py-1 text-xs font-bold text-cyan-200">{interventionLabels[item.operationalState?.status ?? "pending"] || "No disponible"}</span></div>
+                      <p className="mt-1 text-xs text-slate-400">{[item.locality, item.district].filter(Boolean).join(" · ")}</p>
+                      {item.operationalState && <p className="mt-1 text-xs text-slate-300">{item.operationalState.officerName} · {new Date(item.operationalState.updatedAt).toLocaleString("es-AR")}</p>}
+                    </article>
+                  ))}
+                  {!interventions.some(item => interventionMatches(item, interventionFilter)) && <p className="mt-3 text-xs text-slate-400">{lastUpdated ? "No hay reportes en esta sección." : "Esperando datos confirmados."}</p>}
+                </section>
                 <div className="mt-4 rounded-2xl border border-emerald-800/50 bg-emerald-950/20 p-4 text-xs leading-5 text-emerald-100">
-                  <p className="font-black">✓ Identidad automática</p>
-                  <p className="mt-1 text-emerald-100/70">
-                    Cuando terminemos la adaptación de la pantalla móvil, el
-                    personal sólo ingresará este código y su nombre. Ya no
-                    podrá elegir libremente Policía, Bomberos, Salud u otro
-                    servicio.
-                  </p>
+                  <p className="font-black">✓ Organismo y jurisdicción asignados</p>
+                  <p className="mt-1 text-emerald-100/70">El personal ingresa con su código y nombre. Cada institución administra sus propios estados, sin cerrar el reporte ciudadano.</p>
                 </div>
                 </div>
               </div>
@@ -571,7 +626,7 @@ export default function OperationalAccessPanel() {
 
             <p className="mt-4 text-xs leading-5 text-slate-500">
               El acceso no muestra la identidad del vecino. Los ingresos,
-              consultas, cambios de estado y aperturas de navegación quedan
+              cambios de estado, aperturas de reportes y navegación quedan
               registrados.
             </p>
             </div>

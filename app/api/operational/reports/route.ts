@@ -1,77 +1,17 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
-  categoriesForService,
-  configZones,
-  getOperationalSession,
-  jurisdictionWhere,
-  operationalAudit,
-  SERVICE_TYPES,
-  type ServiceType,
+  configZones, getOperationalSession, operationalReportWhere, operationalAudit, type ServiceType,
 } from "@/lib/operationalAccess";
+import { loadMobileReports, MOBILE_ACTIONS, updateMobileIntervention, type MobileAction } from "@/lib/operationalInterventions";
 
 export async function GET() {
   const session = await getOperationalSession();
-  if (!session || !SERVICE_TYPES.includes(session.serviceType as ServiceType)) {
-    return NextResponse.json({ success: false, error: "Acceso vencido o no autorizado." }, { status: 401 });
-  }
-
-  const zones = configZones(session.config);
-  const reports = await prisma.report.findMany({
-    where: {
-      reviewOnly: false,
-      AND: [
-        jurisdictionWhere(zones),
-        { category: { in: categoriesForService(session.serviceType as ServiceType) } },
-        { status: { notIn: ["resuelta", "descartada"] } },
-        { createdAt: { gte: new Date(Date.now() - 12 * 60 * 60 * 1000) } },
-      ],
-    },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-    select: {
-      id: true,
-      category: true,
-      description: true,
-      status: true,
-      latitude: true,
-      longitude: true,
-      imageUrl: true,
-      videoUrl: true,
-      audioUrl: true,
-      createdAt: true,
-      province: true,
-      district: true,
-      locality: true,
-      aiPriority: true,
-      aiSummary: true,
-    },
-  });
-
+  if (!session) return NextResponse.json({ success: false, error: "Acceso vencido o no autorizado." }, { status: 401 });
+  const reports = await loadMobileReports(session.config, session.serviceType as ServiceType,
+    session.config.organization?.id, session.config.organization?.networkId);
   await prisma.operationalSession.update({ where: { id: session.id }, data: { lastAccessAt: new Date() } });
-  await operationalAudit(session.configId, session.officerName, "OPERATIONAL_REPORTS_VIEWED", {
-    sessionId: session.id,
-    details: `${reports.length} alertas visibles`,
-  });
-  const responseStates = reports.length
-    ? await prisma.operationalResponseState.findMany({
-        where: {
-          reportId: { in: reports.map((report) => report.id) },
-          serviceType: session.serviceType,
-        },
-      })
-    : [];
-
-  const stateByReport = new Map(
-    responseStates.map((state) => [state.reportId, state])
-  );
-
-  const enrichedReports = reports.map((report) => ({
-    ...report,
-    operationalState: stateByReport.get(report.id) ?? null,
-  }));
-
-  return NextResponse.json({ success: true, reports: enrichedReports, zones });
+  return NextResponse.json({ success: true, reports, zones: configZones(session.config) });
 }
 
 export async function POST(request: Request) {
@@ -80,74 +20,26 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const reportId = Number(body.reportId);
   const action = String(body.action || "");
-  const validActions = ["view", "navigate", "received", "en_route", "on_scene", "finished"];
-
-  if (!Number.isInteger(reportId) || !validActions.includes(action)) {
+  const validActions = ["view", "navigate", ...MOBILE_ACTIONS];
+  if (!Number.isInteger(reportId) || reportId <= 0 || !validActions.includes(action)) {
     return NextResponse.json({ success: false, error: "Operación inválida." }, { status: 400 });
   }
   const report = await prisma.report.findFirst({
-    where: { id: reportId, reviewOnly: false, AND: [jurisdictionWhere(configZones(session.config))] },
-    select: { id: true },
+    where: { id: reportId, ...operationalReportWhere(session.config, session.serviceType as ServiceType) },
   });
-  if (!report) return NextResponse.json({ success: false, error: "Alerta fuera de la jurisdicción autorizada." }, { status: 403 });
-  if (["received", "en_route", "on_scene", "finished"].includes(action)) {
-    const now = new Date();
+  if (!report) return NextResponse.json({ success: false, error: "Alerta cerrada o fuera del servicio y jurisdicción autorizados." }, { status: 403 });
 
-    const statusData =
-      action === "received"
-        ? { status: "received", receivedAt: now }
-        : action === "en_route"
-        ? { status: "en_route", receivedAt: now, enRouteAt: now }
-        : action === "on_scene"
-        ? { status: "on_scene", receivedAt: now, onSceneAt: now }
-        : { status: "finished", receivedAt: now, finishedAt: now };
-
-    const state = await prisma.operationalResponseState.upsert({
-      where: {
-        reportId_serviceType: {
-          reportId,
-          serviceType: session.serviceType,
-        },
-      },
-      create: {
-        reportId,
-        serviceType: session.serviceType,
-        officerName: session.officerName,
-        agency: session.agency,
-        ...statusData,
-      },
-      update: {
-        officerName: session.officerName,
-        agency: session.agency,
-        ...statusData,
-      },
+  if (MOBILE_ACTIONS.includes(action as MobileAction)) {
+    const state = await updateMobileIntervention({ report, organization: session.config.organization,
+      officerName: session.officerName, agency: session.agency, serviceType: session.serviceType, action: action as MobileAction });
+    if (!state) return NextResponse.json({ success: false, error: "La intervención cambió de estado o ya no está disponible. Actualizá las alertas." }, { status: 409 });
+    await operationalAudit(session.configId, session.officerName, `OPERATIONAL_STATUS_${action.toUpperCase()}`, {
+      sessionId: session.id, reportId, details: `${session.agency} · ${session.serviceType} · ${action}`,
     });
-
-    await operationalAudit(
-      session.configId,
-      session.officerName,
-      `OPERATIONAL_STATUS_${action.toUpperCase()}`,
-      {
-        sessionId: session.id,
-        reportId,
-        details: `${session.agency} · ${session.serviceType} · ${action}`,
-      }
-    );
-
     return NextResponse.json({ success: true, state });
   }
-
-  await operationalAudit(
-    session.configId,
-    session.officerName,
-    action === "navigate"
-      ? "OPERATIONAL_NAVIGATION_OPENED"
-      : "OPERATIONAL_REPORT_OPENED",
-    {
-      sessionId: session.id,
-      reportId,
-    }
-  );
-
+  await operationalAudit(session.configId, session.officerName,
+    action === "navigate" ? "OPERATIONAL_NAVIGATION_OPENED" : "OPERATIONAL_REPORT_OPENED",
+    { sessionId: session.id, reportId });
   return NextResponse.json({ success: true });
 }

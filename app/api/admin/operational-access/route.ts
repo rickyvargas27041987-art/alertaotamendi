@@ -12,7 +12,11 @@ import {
   ensureCenterConfig,
   ensureOrganizationConfig,
   operationalCode,
+  serviceTypeForOrganizationType,
+  operationalConfigHasAccess,
 } from "@/lib/operationalAccess";
+
+import { loadMobileReports } from "@/lib/operationalInterventions";
 
 function normalize(value: string | null | undefined) {
   return (value ?? "")
@@ -71,7 +75,7 @@ async function actorCanManageOrganization(
 
   if (
     !organization ||
-    !organization.active || !organization.network.active ||
+    !organization.active || !organization.network.active || !serviceTypeForOrganizationType(organization.type) ||
     (actor.role !== "ADMIN" && !coversZones(actor.zones, organizationZones(organization))) ||
     !actorCanAccessNetwork(
       actor,
@@ -262,23 +266,36 @@ async function configPayload(
         createdAt: true,
         lastAccessAt: true,
         expiresAt: true,
+        _count: { select: {
+          pushSubscriptions: { where: { enabled: true } },
+          fcmDevices: { where: { enabled: true } },
+        } },
       },
     });
 
+  const organization = config.organization;
+  const service = serviceTypeForOrganizationType(organization?.type);
+  const reports = organization && service && operationalConfigHasAccess(config)
+    ? await loadMobileReports(config, service, organization.id, organization.networkId)
+    : [];
   return {
-    code: current.code,
+    interventions: reports.map(({ id, category, locality, district, createdAt, operationalState }) => ({
+      id, category, locality, district, createdAt, operationalState,
+    })),
+    code: operationalConfigHasAccess(config) ? current.code : "",
     expiresAt:
       current.expiresAt,
     zones:
       configZones(config),
-    sessions,
+    sessions: operationalConfigHasAccess(config) ? sessions.filter(session => !service || session.serviceType === service).map(({ _count, ...session }) => ({
+      ...session, alertsRegistered: _count.pushSubscriptions > 0 || _count.fcmDevices > 0,
+    })) : [],
   };
 }
 
 /*
  * GET sin organizationId:
- * mantiene el flujo anterior para compatibilidad
- * y además devuelve la lista de organismos administrables.
+ * devuelve la lista de organismos administrables sin emitir códigos generales.
  *
  * GET con organizationId:
  * devuelve el código móvil propio de ese organismo.
@@ -415,60 +432,9 @@ export async function GET(
       });
     }
 
-    /*
-     * Compatibilidad temporal con el botón/panel viejo.
-     * Cuando el frontend nuevo esté desplegado, dejará de usar este código general.
-     */
-    const config =
-      await ensureCenterConfig(
-        actor
-      );
-
-    const current =
-      operationalCode(config);
-
-    const sessions =
-      await prisma.operationalSession.findMany({
-        where: {
-          configId:
-            config.id,
-          revokedAt:
-            null,
-          expiresAt: {
-            gt:
-              new Date(),
-          },
-          revision:
-            config.revision,
-        },
-        orderBy: {
-          lastAccessAt:
-            "desc",
-        },
-        take: 50,
-        select: {
-          id: true,
-          officerName: true,
-          agency: true,
-          serviceType: true,
-          createdAt: true,
-          lastAccessAt: true,
-          expiresAt: true,
-        },
-      });
-
-    return NextResponse.json({
-      success: true,
-      mode: "legacy",
-      code:
-        current.code,
-      expiresAt:
-        current.expiresAt,
-      zones:
-        configZones(config),
-      sessions,
-      organizations,
-    });
+    // The current panel needs only the authorized organization list.
+    // Do not expose a general code that allows choosing a different service.
+    return NextResponse.json({ success: true, mode: "organizations", organizations });
   } catch (error) {
     console.error(
       "Error obteniendo acceso operativo:",
@@ -601,10 +567,12 @@ export async function POST(
     auditContext =
       organization.name;
   } else {
-    config =
-      await ensureCenterConfig(
-        actor
-      );
+    if (action !== "revoke_session") return NextResponse.json({ success: false, error: "Seleccioná un organismo." }, { status: 400 });
+    config = await ensureCenterConfig(actor);
+  }
+
+  if (action === "rotate" && (!config.organization || !operationalConfigHasAccess(config))) {
+    return NextResponse.json({ success: false, error: "Configurá una jurisdicción habilitada antes de generar el código." }, { status: 403 });
   }
 
   if (action === "rotate") {

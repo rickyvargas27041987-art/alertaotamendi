@@ -55,6 +55,8 @@ type OperationalSession = {
   expiresAt: string;
 };
 
+type Zone = { province: string; district: string; locality: string | null };
+
 type Report = {
   id: number;
   category: string;
@@ -73,7 +75,7 @@ type Report = {
   aiSummary: string | null;
   operationalState: {
     id: number;
-    status: "pending" | "received" | "en_route" | "on_scene" | "finished";
+    status: "pending" | "received" | "en_route" | "on_scene" | "finished" | "unavailable";
     officerName: string;
     agency: string;
     receivedAt: string | null;
@@ -108,6 +110,7 @@ const operationalStateLabels: Record<string, string> = {
   en_route: "En camino",
   on_scene: "En el lugar",
   finished: "Finalizado",
+  unavailable: "No disponible",
 };
 
 const operationalStateStyles: Record<string, string> = {
@@ -116,10 +119,15 @@ const operationalStateStyles: Record<string, string> = {
   en_route: "bg-amber-950 text-amber-200",
   on_scene: "bg-violet-950 text-violet-200",
   finished: "bg-emerald-950 text-emerald-200",
+  unavailable: "bg-slate-800 text-slate-400",
 };
 
+function reportPriority(report: Report) {
+  return report.aiPriority || (["Emergencia", "Delito / Robo"].includes(report.category) ? "critical" : ["Accidente", "Incendio"].includes(report.category) ? "high" : "low");
+}
+
 function priorityStyle(report: Report) {
-  const priority = report.aiPriority || (["Emergencia", "Delito / Robo"].includes(report.category) ? "critical" : ["Accidente", "Incendio"].includes(report.category) ? "high" : "low");
+  const priority = reportPriority(report);
   if (priority === "critical") return "border-red-500/60 bg-red-950/30";
   if (priority === "high") return "border-orange-500/50 bg-orange-950/20";
   return "border-slate-700 bg-slate-900";
@@ -129,6 +137,10 @@ export default function OperationalPage() {
   const [checking, setChecking] = useState(true);
   const [session, setSession] = useState<OperationalSession | null>(null);
   const [reports, setReports] = useState<Report[]>([]);
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [syncState, setSyncState] = useState<"loading" | "online" | "offline">("loading");
+  const [lastSync, setLastSync] = useState("");
+  const [filter, setFilter] = useState<"pending" | "active" | "finished" | "all">("all");
   const [code, setCode] = useState("");
   const [officerName, setOfficerName] = useState("");
   const [error, setError] = useState("");
@@ -140,37 +152,65 @@ export default function OperationalPage() {
   const requestedReportRef = useRef<number | null>(null);
   const fallbackKnownReportsRef = useRef<Set<number>>(new Set());
   const nativeFcmTokenRef = useRef("");
+  const accessGeneration = useRef(0);
+  const reportRequest = useRef(0);
+
+  const clearAccess = useCallback((message = "") => {
+    accessGeneration.current += 1;
+    reportRequest.current += 1;
+    setSession(null); setReports([]); setZones([]); setSelected(null); setAddress("");
+    setIncomingAlert(null); setPushState("idle"); setSyncState("loading"); setLastSync("");
+    setFilter("all"); fallbackKnownReportsRef.current.clear(); nativeFcmTokenRef.current = "";
+    requestedReportRef.current = null; setError(message);
+  }, []);
 
   const loadReports = useCallback(async () => {
-    const response = await fetch("/api/operational/reports", { cache: "no-store" });
-    const data = await response.json();
-    if (!response.ok || !data.success) throw new Error(data.error || "No se pudieron cargar las alertas.");
-    const incoming: Report[] = data.reports || [];
-    setReports(incoming);
-    const requestedId = Number(new URLSearchParams(window.location.search).get("report"));
-    if (Number.isInteger(requestedId) && requestedId > 0 && requestedReportRef.current !== requestedId) {
-      requestedReportRef.current = requestedId;
-      const requested = incoming.find((report) => report.id === requestedId);
-      if (requested) void openReport(requested);
+    const generation = accessGeneration.current;
+    const serial = ++reportRequest.current;
+    try {
+      const response = await fetch("/api/operational/reports", { cache: "no-store" });
+      if (generation !== accessGeneration.current) return [];
+      if (response.status === 401) {
+        clearAccess("Tu acceso venció o fue revocado. Solicitá un código vigente.");
+        return [];
+      }
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || "No se pudieron cargar las alertas.");
+      if (generation !== accessGeneration.current || serial !== reportRequest.current) return [];
+      const incoming: Report[] = Array.isArray(data.reports) ? data.reports : [];
+      setReports(incoming);
+      setZones(Array.isArray(data.zones) ? data.zones : []);
+      setSyncState("online"); setLastSync(new Date().toLocaleTimeString("es-AR", { hour12: false }));
+      setSelected(current => current ? incoming.find(report => report.id === current.id) ?? null : null);
+      setIncomingAlert(current => current && !incoming.some(report => report.id === current.reportId) ? null : current);
+      const requestedId = Number(new URLSearchParams(window.location.search).get("report"));
+      if (Number.isInteger(requestedId) && requestedId > 0 && requestedReportRef.current !== requestedId) {
+        const requested = incoming.find(report => report.id === requestedId);
+        if (requested) { requestedReportRef.current = requestedId; void openReport(requested); }
+      }
+      return incoming;
+    } catch (err) {
+      if (generation === accessGeneration.current && serial === reportRequest.current) {
+        setSyncState("offline"); setSelected(null); setIncomingAlert(null);
+      }
+      throw err;
     }
-  }, []);
+  }, [clearAccess]);
 
   const checkSession = useCallback(async () => {
     try {
       const response = await fetch("/api/operational/session", { cache: "no-store" });
       const data = await response.json();
-      if (!response.ok || !data.success) {
-        setSession(null);
-        return;
-      }
+      if (response.status === 401) { clearAccess(); return; }
+      if (!response.ok || !data.success) throw new Error("No se pudo verificar el acceso.");
       setSession(data.session);
-      await loadReports();
+      await loadReports().catch(() => undefined);
     } catch {
-      setSession(null);
+      clearAccess("No se pudo verificar el acceso. Revisá la conexión e intentá nuevamente.");
     } finally {
       setChecking(false);
     }
-  }, [loadReports]);
+  }, [loadReports, clearAccess]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void checkSession(), 0);
@@ -179,23 +219,32 @@ export default function OperationalPage() {
 
   useEffect(() => {
     if (!session) return;
-    const interval = window.setInterval(() => void loadReports().catch(() => undefined), 30_000);
-    return () => window.clearInterval(interval);
-  }, [session, loadReports]);
+    const refresh = () => { if (!document.hidden) void loadReports().catch(() => undefined); };
+    const interval = window.setInterval(() => { if (pushState !== "fallback") refresh(); }, 15_000);
+    const expiry = window.setTimeout(() => clearAccess("Tu acceso venció. Solicitá el código vigente."), Math.max(0, new Date(session.expiresAt).getTime() - Date.now()));
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("online", refresh);
+    return () => { window.clearInterval(interval); window.clearTimeout(expiry); document.removeEventListener("visibilitychange", refresh); window.removeEventListener("online", refresh); };
+  }, [session, loadReports, clearAccess, pushState]);
 
   useEffect(() => {
     if (!session || !("serviceWorker" in navigator)) return;
     fetch("/api/operational/push", { cache: "no-store" })
       .then((response) => response.json())
-      .then((data) => { if (data.success && data.enabled) setPushState("enabled"); })
+      .then(async (data) => {
+        if (!data.success || !data.enabled || hasNativeAndroidBridge() || Notification.permission !== "granted") return;
+        const registration = await navigator.serviceWorker.getRegistration();
+        if (await registration?.pushManager?.getSubscription()) setPushState("enabled");
+      })
       .catch(() => undefined);
 
-    const receive = (event: MessageEvent) => {
+    const receive = async (event: MessageEvent) => {
       const message = event.data;
       if (message?.type !== "PUSH_ALERT" || message.payload?.channel !== "operational") return;
       const payload = message.payload as PushAlert;
+      const fresh = await loadReports().catch(() => []);
+      if (!fresh.some(report => report.id === payload.reportId)) return;
       setIncomingAlert(payload);
-      void loadReports().catch(() => undefined);
       navigator.vibrate?.([500, 150, 500, 150, 800]);
       try {
         const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -295,7 +344,7 @@ export default function OperationalPage() {
     }, 12_000);
 
     return () => window.clearInterval(interval);
-  }, [session, pushState]);
+  }, [session, pushState, loadReports]);
 
   const registerNativeOperationalFcm = useCallback(async () => {
     if (!session || !hasNativeAndroidBridge()) return false;
@@ -421,33 +470,34 @@ export default function OperationalPage() {
   }
 
   async function logout() {
-    await fetch("/api/operational/push", { method: "DELETE" }).catch(() => undefined);
-    if (hasNativeAndroidBridge()) {
-      await fetch("/api/operational/fcm", { method: "DELETE" }).catch(() => undefined);
-      nativeFcmTokenRef.current = "";
-    }
-    await fetch("/api/operational/session", { method: "DELETE" });
-    setSession(null);
-    setReports([]);
-    setSelected(null);
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/operational/session", { method: "DELETE" });
+      if (!response.ok) throw new Error("No se pudo confirmar el cierre de sesión.");
+      clearAccess();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo cerrar la sesión.");
+    } finally { setBusy(false); }
   }
 
   async function openReport(report: Report) {
-    setSelected(report);
-    setAddress("");
-    void fetch("/api/operational/reports", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reportId: report.id, action: "view" }),
-    });
+    const generation = accessGeneration.current;
+    try {
+      const access = await fetch("/api/operational/reports", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reportId: report.id, action: "view" }),
+      });
+      if (generation !== accessGeneration.current) return;
+      if (access.status === 401) { clearAccess("Tu acceso venció o fue revocado."); return; }
+      if (!access.ok) { setError("La alerta ya no está disponible. Actualizá la lista."); return; }
+      setSelected(report); setAddress(""); setError("");
+    } catch { setError("No se pudo confirmar que la alerta sigue disponible."); return; }
     if (report.latitude !== null && report.longitude !== null) {
       try {
         const response = await fetch(`/api/reverse-geocode?lat=${report.latitude}&lon=${report.longitude}`, { cache: "no-store" });
         const data = await response.json();
-        if (data.success) setAddress([data.address, data.area].filter(Boolean).join(" · "));
-      } catch {
-        // La navegación por coordenadas continúa disponible aunque no haya calle.
-      }
+        if (generation === accessGeneration.current && data.success) setAddress([data.address, data.area].filter(Boolean).join(" · "));
+      } catch { /* La navegación por coordenadas continúa disponible aunque no haya calle. */ }
     }
   }
 
@@ -455,6 +505,7 @@ export default function OperationalPage() {
     report: Report,
     action: "received" | "en_route" | "on_scene" | "finished"
   ) {
+    if (action === "finished" && !window.confirm("¿Confirmás que finalizó la intervención de tu organismo? El reporte seguirá abierto para el centro.")) return;
     setBusy(true);
     setError("");
 
@@ -487,17 +538,22 @@ export default function OperationalPage() {
     }
   }
 
-  function navigate(report: Report, app: "google" | "waze") {
+  async function navigate(report: Report, app: "google" | "waze") {
     if (report.latitude === null || report.longitude === null) return;
-    void fetch("/api/operational/reports", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reportId: report.id, action: "navigate" }),
-    });
-    const destination = `${report.latitude},${report.longitude}`;
-    window.location.href = app === "waze"
-      ? `https://waze.com/ul?ll=${encodeURIComponent(destination)}&navigate=yes`
-      : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`;
+    const generation = accessGeneration.current;
+    try {
+      const response = await fetch("/api/operational/reports", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reportId: report.id, action: "navigate" }),
+      });
+      if (generation !== accessGeneration.current) return;
+      if (response.status === 401) { clearAccess("Tu acceso venció o fue revocado."); return; }
+      if (!response.ok) throw new Error("La alerta ya no está disponible.");
+      const destination = `${report.latitude},${report.longitude}`;
+      window.location.href = app === "waze"
+        ? `https://waze.com/ul?ll=${encodeURIComponent(destination)}&navigate=yes`
+        : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`;
+    } catch (err) { setError(err instanceof Error ? err.message : "No se pudo verificar la alerta."); }
   }
 
   if (checking) {
@@ -539,6 +595,17 @@ export default function OperationalPage() {
     );
   }
 
+  const pending = reports.filter(report => !report.operationalState || report.operationalState.status === "pending");
+  const active = reports.filter(report => ["received", "en_route", "on_scene"].includes(report.operationalState?.status ?? ""));
+  const finished = reports.filter(report => report.operationalState?.status === "finished");
+  const rank = (report: Report) => reportPriority(report) === "critical" ? 0 : reportPriority(report) === "high" ? 1 : 2;
+  const visibleReports = [...(filter === "pending" ? pending : filter === "active" ? active : filter === "finished" ? finished : reports)]
+    .sort((a, b) => Number(a.operationalState?.status === "finished") - Number(b.operationalState?.status === "finished") || rank(a) - rank(b) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const progressOrder = ["pending", "received", "en_route", "on_scene", "finished"];
+  const canAdvance = (action: string) => syncState === "online" && !busy && selected &&
+    progressOrder.indexOf(selected.operationalState?.status ?? "pending") >= 0 &&
+    progressOrder.indexOf(action) > progressOrder.indexOf(selected.operationalState?.status ?? "pending");
+
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       {incomingAlert && <div className="fixed inset-x-3 top-3 z-[200000] mx-auto max-w-lg animate-pulse rounded-3xl border-2 border-red-400 bg-red-950 p-5 shadow-2xl">
@@ -553,8 +620,14 @@ export default function OperationalPage() {
               <h1 className="mt-1 text-xl font-black">{session.officerName}</h1>
               <p className="text-xs text-slate-400">{session.agency} · {serviceLabels[session.serviceType] || session.serviceType}</p>
             </div>
-            <button type="button" onClick={() => void logout()} className="rounded-xl border border-slate-700 px-3 py-2 text-xs font-bold">Salir</button>
+            <button type="button" onClick={() => void logout()} disabled={busy} className="rounded-xl border border-slate-700 px-3 py-2 text-xs font-bold">Salir</button>
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-800 pt-3 text-xs">
+            <span className={syncState === "online" ? "font-bold text-emerald-300" : "font-bold text-amber-300"}>{syncState === "online" ? "● En línea" : syncState === "offline" ? "● Sin conexión confirmada" : "● Sincronizando"}</span>
+            {lastSync && <span className="text-slate-400">Última: {lastSync}</span>}
+            <span className="text-slate-400">Vence {new Date(session.expiresAt).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+          </div>
+          <p className="mt-2 text-xs text-slate-300">📍 {zones.map(zone => [zone.locality, zone.district, zone.province].filter(Boolean).join(" · ")).join(" / ") || "Verificando jurisdicción…"}</p>
         </header>
 
         <section
@@ -607,17 +680,24 @@ export default function OperationalPage() {
         </section>
 
         <section className="mt-4 flex items-center justify-between gap-3">
-          <div><h2 className="text-2xl font-black">Alertas activas</h2><p className="text-sm text-slate-500">Actualización automática cada 30 segundos</p></div>
+          <div><h2 className="text-2xl font-black">Intervenciones</h2><p className="text-xs text-slate-400">Hasta 100 alertas abiertas de las últimas 12 h · actualización cada 15 s</p></div>
           <button type="button" onClick={() => void loadReports().catch((err: Error) => setError(err.message))} className="rounded-xl bg-slate-800 px-3 py-2 text-sm font-bold">↻ Actualizar</button>
         </section>
 
         {error && <div className="mt-4 rounded-2xl border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Filtrar intervenciones">
+          {([["all", "Todas", reports.length], ["pending", "Pendientes", pending.length], ["active", "En intervención", active.length], ["finished", "Finalizadas", finished.length]] as const).map(([key, label, count]) =>
+            <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={`rounded-xl border px-3 py-3 text-left ${filter === key ? "border-cyan-400 bg-cyan-950/70" : "border-slate-800 bg-slate-900"}`}>
+              <span className="block text-xl font-black">{count}</span><span className="text-xs font-bold text-slate-300">{label}</span>
+            </button>)}
+        </div>
+        {syncState !== "online" && <div role="status" className="mt-3 rounded-xl border border-amber-700 bg-amber-950/30 p-3 text-sm text-amber-200">No se pudo confirmar el estado actual. Actualizá antes de actuar; no se pueden registrar intervenciones sin conexión.</div>}
         <section className="mt-4 space-y-3">
-          {!reports.length && <div className="rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center"><p className="text-3xl">✅</p><p className="mt-2 font-bold">No hay alertas activas para este servicio y jurisdicción.</p></div>}
-          {reports.map((report) => (
-            <button key={report.id} type="button" onClick={() => void openReport(report)} className={`w-full rounded-3xl border p-4 text-left shadow-lg ${priorityStyle(report)}`}>
+          {!visibleReports.length && <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-slate-300">{syncState !== "online" ? "Esperando datos confirmados." : "No hay alertas en esta sección."}</div>}
+          {visibleReports.map((report) => (
+            <button key={report.id} type="button" disabled={syncState !== "online"} onClick={() => void openReport(report)} className={`w-full disabled:opacity-60 rounded-3xl border p-4 text-left shadow-lg ${priorityStyle(report)}`}>
               <div className="flex items-start justify-between gap-3">
-                <div><p className="font-black">{categoryIcon[report.category] || "📍"} {report.category === "Delito / Robo" ? "Hurto / Robo / Disturbio" : report.category}</p><p className="mt-1 text-xs text-slate-400">{new Date(report.createdAt).toLocaleString("es-AR")}</p></div>
+                <div><p className="font-black">{categoryIcon[report.category] || "📍"} {report.category === "Delito / Robo" ? "Hurto / Robo / Disturbio" : report.category}</p><p className="mt-1 text-xs text-slate-400">#{report.id} · {new Date(report.createdAt).toLocaleString("es-AR")}</p><p className="mt-1 text-xs font-bold">{reportPriority(report) === "critical" ? "🔴 Prioridad crítica" : reportPriority(report) === "high" ? "🟠 Prioridad alta" : "Prioridad normal"}</p></div>
                 <span
                   className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase ${
                     operationalStateStyles[report.operationalState?.status || "pending"]
@@ -643,7 +723,7 @@ export default function OperationalPage() {
             {(selected.imageUrl || selected.videoUrl || selected.audioUrl) && <div className="mt-3 grid grid-cols-3 gap-2">{selected.imageUrl && <a href={selected.imageUrl} target="_blank" rel="noreferrer" className="rounded-xl bg-slate-800 p-3 text-center text-xs font-bold">📷 Foto</a>}{selected.videoUrl && <a href={selected.videoUrl} target="_blank" rel="noreferrer" className="rounded-xl bg-slate-800 p-3 text-center text-xs font-bold">🎥 Video</a>}{selected.audioUrl && <a href={selected.audioUrl} target="_blank" rel="noreferrer" className="rounded-xl bg-slate-800 p-3 text-center text-xs font-bold">🎙️ Audio</a>}</div>}
             <div className="mt-4 rounded-2xl border border-cyan-800/50 bg-cyan-950/20 p-4">
               <p className="text-xs font-black uppercase tracking-wider text-cyan-300">
-                Estado de intervención · {serviceLabels[session.serviceType] || session.serviceType}
+                Estado de intervención · {session.agency}
               </p>
 
               <p className="mt-2 text-sm text-slate-400">
@@ -659,10 +739,12 @@ export default function OperationalPage() {
                 </p>
               )}
 
+              {error && <p role="alert" className="mt-3 rounded-xl bg-red-950/60 p-3 text-sm text-red-200">{error}</p>}
+              <p className="mt-3 text-xs text-slate-400">Actualizá según lo ocurrido. Finalizar informa a tu organismo; no cierra el reporte ciudadano.</p>
               <div className="mt-4 grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={!canAdvance("received")}
                   onClick={() => void setOperationalStatus(selected, "received")}
                   className="rounded-xl bg-blue-600 px-3 py-3 text-sm font-black disabled:opacity-50"
                 >
@@ -671,7 +753,7 @@ export default function OperationalPage() {
 
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={!canAdvance("en_route")}
                   onClick={() => void setOperationalStatus(selected, "en_route")}
                   className="rounded-xl bg-amber-500 px-3 py-3 text-sm font-black text-slate-950 disabled:opacity-50"
                 >
@@ -680,7 +762,7 @@ export default function OperationalPage() {
 
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={!canAdvance("on_scene")}
                   onClick={() => void setOperationalStatus(selected, "on_scene")}
                   className="rounded-xl bg-violet-600 px-3 py-3 text-sm font-black disabled:opacity-50"
                 >
@@ -689,7 +771,7 @@ export default function OperationalPage() {
 
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={!canAdvance("finished")}
                   onClick={() => void setOperationalStatus(selected, "finished")}
                   className="rounded-xl bg-emerald-600 px-3 py-3 text-sm font-black disabled:opacity-50"
                 >
@@ -698,7 +780,7 @@ export default function OperationalPage() {
               </div>
             </div>
 
-            {selected.latitude !== null && selected.longitude !== null && <div className="mt-4 grid grid-cols-2 gap-3"><button type="button" onClick={() => navigate(selected, "google")} className="rounded-2xl bg-blue-600 py-4 font-black">🗺️ Google Maps</button><button type="button" onClick={() => navigate(selected, "waze")} className="rounded-2xl bg-cyan-600 py-4 font-black">🚙 Waze</button></div>}
+            {selected.latitude !== null && selected.longitude !== null && <div className="mt-4 grid grid-cols-2 gap-3"><button type="button" disabled={syncState !== "online"} onClick={() => navigate(selected, "google")} className="rounded-2xl bg-blue-600 py-4 font-black">🗺️ Google Maps</button><button type="button" disabled={syncState !== "online"} onClick={() => navigate(selected, "waze")} className="rounded-2xl bg-cyan-600 py-4 font-black">🚙 Waze</button></div>}
             <p className="mt-4 text-xs leading-5 text-amber-200/80">Información reservada para uso operativo. No compartir públicamente ni utilizar fuera de la función autorizada.</p>
           </div>
         </div>

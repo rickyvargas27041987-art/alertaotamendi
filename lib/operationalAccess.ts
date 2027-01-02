@@ -3,7 +3,12 @@ import { cookies } from "next/headers";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { MonitorActor } from "@/lib/monitorAuth";
-import { centerLicenseInclude, monitoringHasAccess } from "@/lib/centerLicense";
+import { centerLicenseInclude, monitoringHasAccess, type LicenseUser } from "@/lib/centerLicense";
+
+export const operationalConfigInclude = {
+  ownerUser: { include: { zones: true, ...centerLicenseInclude } },
+  organization: { include: { zones: true, network: true } },
+} as const;
 
 export const OPERATIONAL_COOKIE = "operational_session";
 export const OPERATIONAL_PERIOD_HOURS = 12;
@@ -30,6 +35,7 @@ const SERVICE_CATEGORIES: Record<
     "Persona sospechosa",
     "Vehículo sospechoso",
     "Accidente",
+    "Incendio",
     "Emergencia",
   ],
   FIRE: [
@@ -284,13 +290,7 @@ type ConfigWithZones = {
 export function configZones(
   config: ConfigWithZones
 ): OperationalZone[] {
-  if (
-    config.organization?.zones
-      .length
-  ) {
-    return config.organization
-      .zones;
-  }
+  if (config.organization) return config.organization.zones;
 
   if (
     config.ownerUser?.zones.length
@@ -303,6 +303,35 @@ export function configZones(
     "legacy_admin"
     ? [LEGACY_ZONE]
     : [];
+}
+
+type AccessConfig = ConfigWithZones & {
+  revision: number;
+  ownerUser: (LicenseUser & { zones: OperationalZone[] }) | null;
+  organization?: ({ zones: OperationalZone[]; active: boolean; type: string; network: { active: boolean } }) | null;
+};
+
+export function operationalConfigHasAccess(config: AccessConfig, now = new Date()) {
+  if (!configZones(config).length || configZones(config).some(zone => !zone.province.trim() || !zone.district.trim())) return false;
+  if (config.organization) {
+    return config.organization.active && config.organization.network.active &&
+      serviceTypeForOrganizationType(config.organization.type) !== null;
+  }
+  if (config.ownerUser) {
+    return ["ADMIN", "CENTER_ADMIN", "OPERATOR"].includes(config.ownerUser.role ?? "") &&
+      monitoringHasAccess(config.ownerUser, now);
+  }
+  return config.centerKey === "legacy_admin";
+}
+
+export function operationalSessionHasAccess(session: {
+  config: AccessConfig; revision: number; serviceType: string; revokedAt: Date | null; expiresAt: Date;
+}, now = new Date()) {
+  return !session.revokedAt && session.expiresAt > now &&
+    session.revision === session.config.revision &&
+    SERVICE_TYPES.includes(session.serviceType as ServiceType) &&
+    operationalConfigHasAccess(session.config, now) &&
+    (!session.config.organization || serviceTypeForOrganizationType(session.config.organization.type) === session.serviceType);
 }
 
 export function jurisdictionWhere(
@@ -352,6 +381,22 @@ export function categoriesForService(
   ];
 }
 
+export function servicesForCategory(category: string): ServiceType[] {
+  return SERVICE_TYPES.filter(service => categoriesForService(service).includes(category));
+}
+
+export function operationalReportWhere(config: ConfigWithZones, serviceType: ServiceType, now = new Date()): Prisma.ReportWhereInput {
+  return {
+    reviewOnly: false,
+    AND: [
+      jurisdictionWhere(configZones(config)),
+      { category: { in: categoriesForService(serviceType) } },
+      { status: { notIn: ["resuelta", "descartada"] } },
+      { createdAt: { gte: new Date(now.getTime() - OPERATIONAL_PERIOD_MS) } },
+    ],
+  };
+}
+
 export async function getOperationalSession() {
   const store = await cookies();
 
@@ -389,38 +434,7 @@ export async function getOperationalSession() {
       },
     });
 
-  if (
-    !session ||
-    session.revokedAt ||
-    session.expiresAt <=
-      new Date()
-  ) {
-    return null;
-  }
-
-  if (
-    session.revision !==
-    session.config.revision
-  ) {
-    return null;
-  }
-
-  if (
-    session.config.ownerUser &&
-    !monitoringHasAccess(
-      session.config.ownerUser
-    )
-  ) {
-    return null;
-  }
-
-  if (
-    session.config.organization &&
-    !session.config.organization
-      .active
-  ) {
-    return null;
-  }
+  if (!session || !operationalSessionHasAccess(session)) return null;
 
   return session;
 }

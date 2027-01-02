@@ -3,6 +3,9 @@ import { sendWebPush } from "@/lib/webPush";
 import { sendFcmNotification } from "@/lib/fcm";
 import {
   configZones,
+  operationalConfigInclude,
+  operationalSessionHasAccess,
+  servicesForCategory,
   type OperationalZone,
   type ServiceType,
 } from "@/lib/operationalAccess";
@@ -14,52 +17,6 @@ type OperationalReport = {
   province: string | null;
   district: string | null;
   locality: string | null;
-};
-
-const SERVICE_ROUTING: Record<
-  string,
-  ServiceType[]
-> = {
-  "Delito / Robo": [
-    "POLICE",
-    "MUNICIPAL",
-  ],
-  "Persona sospechosa": [
-    "POLICE",
-    "MUNICIPAL",
-  ],
-  "Vehículo sospechoso": [
-    "POLICE",
-    "MUNICIPAL",
-  ],
-
-  Accidente: [
-    "POLICE",
-    "FIRE",
-    "MEDICAL",
-    "CIVIL_DEFENSE",
-    "MUNICIPAL",
-  ],
-
-  Incendio: [
-    "FIRE",
-    "CIVIL_DEFENSE",
-    "POLICE",
-    "MUNICIPAL",
-  ],
-
-  "Defensa Civil": [
-    "CIVIL_DEFENSE",
-    "MUNICIPAL",
-  ],
-
-  Emergencia: [
-    "POLICE",
-    "FIRE",
-    "MEDICAL",
-    "CIVIL_DEFENSE",
-    "MUNICIPAL",
-  ],
 };
 
 function normalize(
@@ -157,20 +114,7 @@ async function notifyServices(
         include: {
           session: {
             include: {
-              config: {
-                include: {
-                  ownerUser: {
-                    include: {
-                      zones: true,
-                    },
-                  },
-                  organization: {
-                    include: {
-                      zones: true,
-                    },
-                  },
-                },
-              },
+              config: { include: operationalConfigInclude },
             },
           },
         },
@@ -179,11 +123,7 @@ async function notifyServices(
     const recipients =
       subscriptions.filter(
         (item) =>
-          item.session
-            .revision ===
-            item.session
-              .config
-              .revision &&
+          operationalSessionHasAccess(item.session) &&
           zoneMatches(
             report,
             configZones(
@@ -212,20 +152,7 @@ async function notifyServices(
         include: {
           session: {
             include: {
-              config: {
-                include: {
-                  ownerUser: {
-                    include: {
-                      zones: true,
-                    },
-                  },
-                  organization: {
-                    include: {
-                      zones: true,
-                    },
-                  },
-                },
-              },
+              config: { include: operationalConfigInclude },
             },
           },
         },
@@ -234,11 +161,7 @@ async function notifyServices(
     const fcmRecipients =
       fcmDevices.filter(
         (item) =>
-          item.session
-            .revision ===
-            item.session
-              .config
-              .revision &&
+          operationalSessionHasAccess(item.session) &&
           zoneMatches(
             report,
             configZones(
@@ -371,9 +294,7 @@ export async function notifyOperationalResponders(
 ) {
   return notifyServices(
     report,
-    SERVICE_ROUTING[
-      report.category
-    ] ?? []
+    servicesForCategory(report.category)
   );
 }
 
