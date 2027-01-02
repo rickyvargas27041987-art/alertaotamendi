@@ -760,7 +760,14 @@ const [aiError, setAiError] = useState<string | null>(null);
   function showDeskReports() {
     setDeskPanel("reports");
     window.setTimeout(() => {
-      document.getElementById("alert-list")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      const panel = document.getElementById("alert-list");
+      if (!panel) return;
+      if (window.matchMedia("(min-width: 1000px) and (min-height: 560px)").matches) {
+        // The desktop panel owns its scroll; moving the whole page hides the header.
+        panel.scrollTo({ top: 0, behavior: "auto" });
+      } else {
+        panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
     }, 30);
   }
 
@@ -1327,7 +1334,7 @@ const [aiError, setAiError] = useState<string | null>(null);
               <div className="monitor-side-scroll"><AppUserStatistics /></div>
             )}
             {deskPanel === "reports" && (
-        <section id="alert-list" className="monitor-report-panel">
+        <section id="alert-list" aria-label="Alertas y seguimiento" className="monitor-report-panel">
           <div className="monitor-report-controls">
             <div>
               <div className="flex items-center justify-between gap-2">
@@ -1396,17 +1403,23 @@ const [aiError, setAiError] = useState<string | null>(null);
 
           {deskFocus !== "all" && <button onClick={()=>setDeskFocus("all")} className="rounded-lg border border-cyan-800 p-2 text-left text-xs text-cyan-200">{({immediate:"Solo atención inmediata",older:"Verificadas anteriores",archive:"Archivo · más de 7 días",overdue:"Atención atrasada · más de 7 días",cleanup:"Candidatos a depuración · requieren revisión",any:"Todas las fechas",locality:"Localidad sin confirmar"} as const)[deskFocus]} · Quitar filtro ✕</button>}
           {onlyUnassignedJurisdiction && (
-            <div className="monitor-unassigned rounded-lg border border-amber-500/40 bg-amber-950/30 p-2 text-xs text-amber-200 space-y-2">
+            <div className="monitor-unassigned rounded-lg border border-amber-500/40 bg-amber-950/30 p-2 text-xs text-amber-200 space-y-1.5">
               <button onClick={() => setOnlyUnassignedJurisdiction(false)}>⚠ Sin jurisdicción · Quitar filtro ✕</button>
               {currentUser?.role==="ADMIN" && <>
-                <p><strong>{totals.unassignedJurisdiction} sin asignación completa</strong> · {totals.activeUnassigned} requieren atención inmediata.</p>
-                <p>{totals.unassignedDiscarded} descartados · {totals.unassignedResolved} resueltos · {totals.unassignedJurisdiction-totals.unassignedDiscarded-totals.unassignedResolved} en otros estados.</p>
-                <p>{totals.unassignedGps} con coordenadas en rango válido · {totals.unassignedJurisdiction-totals.unassignedGps} sin GPS válido. Se recuperan primero los no descartados; la localidad se deja sin confirmar si GeoRef no la identifica.</p>
-                <p>Los descartados permanecen en el historial y no generan zonas calientes. Abrí cada detalle si hace falta confirmar una jurisdicción manualmente.</p>
-                <button className="underline text-cyan-200" onClick={()=>{resetDeskReportFilters();setDeskFocus("locality");}}>Revisar también reportes con partido pero sin localidad</button>
+                <p><strong>{totals.unassignedJurisdiction} sin jurisdicción</strong> · {totals.activeUnassigned} requieren atención inmediata.</p>
+                <p>{totals.unassignedDiscarded} descartados · {totals.unassignedResolved} resueltos{totals.unassignedJurisdiction-totals.unassignedDiscarded-totals.unassignedResolved > 0 && ` · ${totals.unassignedJurisdiction-totals.unassignedDiscarded-totals.unassignedResolved} otros`}</p>
+                <p>{totals.unassignedGps} con GPS · {totals.unassignedJurisdiction-totals.unassignedGps} sin GPS válido.</p>
                 <div className="flex flex-wrap gap-2"><button disabled={repairBusy||!recoverableBatch.length} onClick={()=>void recoverBatch(recoverableBatch)} className="rounded-lg bg-cyan-800 px-2 py-1.5 font-bold text-white disabled:opacity-40">{repairBusy?"Recuperando por GPS…":`Recuperar por GPS (${recoverableBatch.length})`}</button>
                 {repairAttempted.length>0&&<button disabled={repairBusy} onClick={()=>{setRepairAttempted([]);setRepairNotice([]);}} className="rounded-lg border border-slate-600 px-2 py-1.5">Reintentar fallidos</button>}</div>
-                {repairNotice.length>0&&<div role="status" className="max-h-24 overflow-auto space-y-1">{repairNotice.map((n,i)=><p key={i}>{n}</p>)}</div>}
+                {repairNotice.length>0&&<div role="status" className="space-y-1">{repairNotice.map((n,i)=><p key={i}>{n}</p>)}</div>}
+                <details className="monitor-jurisdiction-details">
+                  <summary className="cursor-pointer font-semibold text-cyan-200">Más información y revisión manual</summary>
+                  <div className="mt-2 space-y-2 text-slate-300">
+                    <p>Se recuperan primero los no descartados. La localidad queda sin confirmar si GeoRef no la identifica.</p>
+                    <p>Los descartados permanecen en el historial y no generan zonas calientes. Abrí cada detalle para confirmar una jurisdicción cuando sea necesario.</p>
+                    <button className="underline text-cyan-200" onClick={()=>{resetDeskReportFilters();setDeskFocus("locality");}}>Revisar reportes con partido pero sin localidad</button>
+                  </div>
+                </details>
               </>}
             </div>
           )}
