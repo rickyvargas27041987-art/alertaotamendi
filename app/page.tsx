@@ -1166,7 +1166,7 @@ export default function Home() {
     <main className="min-h-screen bg-slate-950 text-white">
       {nearbyToast && (
         <div
-          className={`fixed inset-x-3 top-3 z-[99999] mx-auto max-w-md rounded-2xl border p-4 shadow-2xl backdrop-blur ${
+          className={`citizen-safe-banner fixed inset-x-3 top-3 z-[99999] mx-auto max-w-md rounded-2xl border p-4 shadow-2xl backdrop-blur ${
             nearbyToast.important
               ? "border-red-500/70 bg-red-950/95"
               : "border-slate-600 bg-slate-900/95"
@@ -1191,7 +1191,7 @@ export default function Home() {
 
       {infoOpen && (
         <div
-          className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="citizen-safe-overlay fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           onClick={() => navigation.closeModal("info")}
         >
           <div
@@ -1295,7 +1295,7 @@ export default function Home() {
 
       {healthOpen && (
         <div
-          className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="citizen-safe-overlay fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           onClick={() => navigation.closeModal("health")}
         >
           <div
@@ -1425,7 +1425,7 @@ export default function Home() {
 
       {policeOpen && (
         <div
-          className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="citizen-safe-overlay fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           onClick={() => navigation.closeModal("police")}
         >
           <div
@@ -1550,7 +1550,7 @@ export default function Home() {
 
       {pharmaciesOpen && (
         <div
-          className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="citizen-safe-overlay fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           onClick={() => navigation.closeModal("pharmacies")}
         >
           <div
@@ -1716,7 +1716,7 @@ export default function Home() {
             <button type="button" onClick={() => navigation.openModal("emergency")}
               className="citizen-report-call rounded-xl border border-red-500/45 bg-red-950/40 px-2 text-xs font-bold text-red-100">☎ Emergencias</button>
           </header>
-        ) : <header className="sticky top-0 z-30 -mx-4 flex items-center justify-between border-b border-slate-900 bg-slate-950/90 px-4 py-4 backdrop-blur sm:-mx-5 sm:px-5">
+        ) : <header className="citizen-safe-header sticky top-0 z-30 -mx-4 flex items-center justify-between border-b border-slate-900 bg-slate-950/90 px-4 py-4 backdrop-blur sm:-mx-5 sm:px-5">
           <button
             type="button"
             onClick={() => {
@@ -2100,7 +2100,7 @@ export default function Home() {
                 <div
                   ref={emergencyMenuRef}
                   role="dialog" aria-label="Teléfonos de emergencia"
-                  className="absolute inset-x-3 bottom-3 z-[9999] mx-auto max-h-[calc(100%-1.5rem)] max-w-md overflow-y-auto rounded-2xl border border-red-500/30 bg-slate-950 p-4 shadow-2xl"
+                  className="citizen-safe-emergency absolute inset-x-3 bottom-3 z-[9999] mx-auto max-h-[calc(100%-1.5rem)] max-w-md overflow-y-auto rounded-2xl border border-red-500/30 bg-slate-950 p-4 shadow-2xl"
                 >
                   <p className="mb-3 text-center font-bold">Si hay peligro inmediato, llamá al servicio correspondiente</p>
                   <div className="grid gap-2">

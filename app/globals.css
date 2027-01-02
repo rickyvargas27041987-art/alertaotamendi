@@ -440,6 +440,45 @@ body {
 html.otam-installed-app body { touch-action: pan-x pan-y; }
 html.otam-installed-app .leaflet-container { touch-action: none; }
 
+/* Android installed web app: draw the dark canvas under system bars only
+   when Chrome exposes an edge-to-edge viewport. Insets are zero otherwise. */
+html.otam-edge-to-edge {
+  --otam-safe-top: env(safe-area-inset-top, 0px);
+  --otam-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --otam-safe-left: env(safe-area-inset-left, 0px);
+  --otam-safe-right: env(safe-area-inset-right, 0px);
+  background: #020617;
+}
+html.otam-edge-to-edge body {
+  background: #020617;
+  padding: var(--otam-safe-top) var(--otam-safe-right) var(--otam-safe-bottom) var(--otam-safe-left);
+}
+html.otam-edge-to-edge body > main {
+  min-height: calc(100dvh - var(--otam-safe-top) - var(--otam-safe-bottom));
+}
+html.otam-edge-to-edge .citizen-safe-header { top: var(--otam-safe-top); }
+html.otam-edge-to-edge .citizen-safe-banner {
+  top: calc(.75rem + var(--otam-safe-top));
+  left: calc(.75rem + var(--otam-safe-left));
+  right: calc(.75rem + var(--otam-safe-right));
+  max-height: calc(100dvh - 1.5rem - var(--otam-safe-top) - var(--otam-safe-bottom));
+  overflow-y: auto;
+}
+html.otam-edge-to-edge .citizen-safe-overlay {
+  inset: var(--otam-safe-top) var(--otam-safe-right) var(--otam-safe-bottom) var(--otam-safe-left);
+}
+html.otam-edge-to-edge .citizen-safe-overlay > div { max-height: 100%; }
+html.otam-edge-to-edge .citizen-report-shell {
+  inset-inline: var(--otam-safe-left) var(--otam-safe-right);
+}
+html.otam-edge-to-edge .citizen-report-top { padding-top: max(8px, var(--otam-safe-top)); }
+html.otam-edge-to-edge .citizen-report-actions { padding-bottom: max(8px, var(--otam-safe-bottom)); }
+html.otam-edge-to-edge .citizen-safe-emergency {
+  bottom: calc(.75rem + var(--otam-safe-bottom));
+  max-height: calc(100% - 1.5rem - var(--otam-safe-top) - var(--otam-safe-bottom));
+}
+
+
 /* Centro OTAM: navegación por tareas; conserva el panel operativo y los diálogos. */
 .monitor-desk-redesigned .monitor-header { padding: 8px 12px; }
 .monitor-menu-toggle {
