@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getMonitorActor } from "@/lib/monitorAuth";
 import { syncWeatherAlerts } from "@/lib/weatherAlerts";
+import { processTrackingQueue } from "@/lib/trackingMatcher";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -71,6 +72,7 @@ async function runSync(
       );
     }
 
+    after(async()=>{try{await processTrackingQueue();}catch{console.error("[TRACKING] Cola temporalmente no disponible.");}});
     const result =
       await syncWeatherAlerts();
 

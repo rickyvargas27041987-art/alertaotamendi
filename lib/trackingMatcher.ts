@@ -1,4 +1,7 @@
 import { prisma } from "@/lib/prisma";
+import { randomUUID } from "crypto";
+import type { TrackingTarget } from "@prisma/client";
+import { exactPlateInText, validVisualResults } from "@/lib/trackingNational.mjs";
 
 type ReportForTracking = {
   id: number;
@@ -82,13 +85,6 @@ function targetText(target: {
     .join(" ");
 }
 
-function exactVehiclePlateMatch(reportDescription: string, plate: string | null) {
-  if (!plate) return false;
-  const compactReport = normalize(reportDescription).replace(/\s/g, "");
-  const compactPlate = normalize(plate).replace(/\s/g, "");
-  return compactPlate.length >= 5 && compactReport.includes(compactPlate);
-}
-
 function findOutputText(data: any): string | null {
   if (typeof data?.output_text === "string" && data.output_text.trim()) {
     return data.output_text.trim();
@@ -132,9 +128,10 @@ async function compareImages(
   }>
 ): Promise<VisualMatch[]> {
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey || !report.imageUrl) return [];
+  if (!report.imageUrl) return [];
+  if (!apiKey) throw new Error("IA visual no configurada.");
 
-  const withImages = targets.filter((target) => target.imageUrl).slice(0, 8);
+  const withImages = targets.filter((target) => target.imageUrl);
   if (!withImages.length) return [];
 
   const referenceContent: any[] = [];
@@ -142,7 +139,7 @@ async function compareImages(
   for (const target of withImages) {
     referenceContent.push({
       type: "input_text",
-      text: `Referencia targetId ${target.id}. ${targetText(target)}`,
+      text: `Referencia targetId ${target.id}. ${type === "PERSON" ? (target.personFeatures || "Comparar prendas y accesorios visibles; no identidad.") : [target.vehiclePlate,target.vehicleMake,target.vehicleModel,target.vehicleColor,target.vehicleType,target.distinctive].filter(Boolean).join(" ")}`,
     });
     referenceContent.push({
       type: "input_image",
@@ -157,7 +154,7 @@ Para PERSONAS:
 - NO usar reconocimiento facial.
 - NO basarse en identidad, similitud de rostro ni biometría.
 - Comparar solamente rasgos visibles no biométricos: ropa, accesorios, mochila, calzado,
-  contextura aproximada, elementos distintivos y contexto visible.
+  elementos distintivos no biométricos y contexto visible.
 - Si la evidencia no alcanza, usar una confianza baja.
   `.trim();
 
@@ -202,7 +199,7 @@ Confidence debe estar entre 0 y 1.
               },
               {
                 type: "input_text",
-                text: `REPORTE NUEVO #${report.id}: ${report.description}`,
+                text: `REPORTE NUEVO #${report.id}. Evaluar exclusivamente la evidencia visible autorizada para este tipo.`,
               },
               {
                 type: "input_image",
@@ -241,143 +238,114 @@ Confidence debe estar entre 0 y 1.
           },
         },
       }),
-      signal: AbortSignal.timeout(40_000),
+      signal: AbortSignal.timeout(20_000),
     });
 
     if (!response.ok) {
-      console.error("[TRACKING] Error OpenAI:", response.status, (await response.text()).slice(0, 600));
-      return [];
+      console.error("[TRACKING] Error OpenAI:", response.status);
+      throw new Error("IA visual no disponible.");
     }
 
     const outputText = findOutputText(await response.json());
-    if (!outputText) return [];
+    if (!outputText) throw new Error("IA visual sin respuesta.");
 
     const parsed = JSON.parse(outputText) as { matches?: VisualMatch[] };
-    return Array.isArray(parsed.matches) ? parsed.matches : [];
+    if (!Array.isArray(parsed.matches)) throw new Error("IA visual: formato inválido.");
+    return validVisualResults(parsed.matches, withImages.map(t=>t.id), type);
   } catch (error) {
     console.error("[TRACKING] Error comparando imágenes:", error);
-    return [];
+    throw error;
   }
 }
 
+// Durable nationwide scan: the ID snapshot is a finite view of all active references,
+// not a geographic restriction or a cap on number of candidates.
 export async function evaluateTrackingMatches(report: ReportForTracking) {
-  const type =
-    report.category === "Persona sospechosa"
-      ? "PERSON"
-      : report.category === "Vehículo sospechoso"
-      ? "VEHICLE"
-      : null;
-
-  if (!type) return;
-
-  // IMPORTANTE:
-  // No hay filtro por provincia, partido ni localidad.
-  // Un seguimiento puede coincidir con un reporte de cualquier punto del país.
-  const targets = await prisma.trackingTarget.findMany({
-    where: {
-      active: true,
-      type,
-    },
-    orderBy: {
-      updatedAt: "desc",
-    },
-    take: 100,
-  });
-
-  if (!targets.length) return;
-
-  const scored = targets.map((target) => {
-    const reference = targetText(target);
-    let score = overlapScore(report.description, reference);
-
-    if (
-      type === "VEHICLE" &&
-      exactVehiclePlateMatch(report.description, target.vehiclePlate)
-    ) {
-      score = Math.max(score, 0.99);
-    }
-
-    return { target, score };
-  });
-
-  const visualCandidates = scored
-    .slice()
-    .sort((a, b) => {
-      const imageA = a.target.imageUrl ? 1 : 0;
-      const imageB = b.target.imageUrl ? 1 : 0;
-      if (imageA !== imageB) return imageB - imageA;
-      return b.score - a.score;
-    })
-    .map((item) => item.target);
-
-  const visualMatches = await compareImages(report, type, visualCandidates);
-  const visualByTarget = new Map(
-    visualMatches.map((match) => [
-      match.targetId,
-      {
-        confidence: Math.max(0, Math.min(1, Number(match.confidence) || 0)),
-        reason: String(match.reason || "").trim(),
-      },
-    ])
-  );
-
-  for (const { target, score: textScore } of scored) {
-    const visual = visualByTarget.get(target.id);
-    const visualScore = visual?.confidence ?? 0;
-    const exactPlate =
-      type === "VEHICLE" &&
-      exactVehiclePlateMatch(report.description, target.vehiclePlate);
-
-    const confidence = exactPlate
-      ? 0.99
-      : Math.max(textScore, visualScore);
-
-    // Umbral alto: preferimos perder alguna coincidencia dudosa antes
-    // que saturar al operador con falsos positivos.
-    if (confidence < 0.82) continue;
-
-    const reasonParts = [];
-    if (exactPlate) reasonParts.push("Patente coincidente en la descripción.");
-    if (textScore >= 0.82) reasonParts.push("Descripción con alta similitud.");
-    if (visual?.reason) reasonParts.push(visual.reason);
-
-    const reason =
-      reasonParts.join(" ") ||
-      "Coincidencia automática con evidencia suficiente para revisión.";
-
-    await prisma.trackingMatch.upsert({
-      where: {
-        trackingTargetId_reportId: {
-          trackingTargetId: target.id,
-          reportId: report.id,
-        },
-      },
-      update: {
-        confidence,
-        reason,
-        status: "pendiente",
-        reportImageUrl: report.imageUrl,
-        reportCategory: report.category,
-        reportProvince: report.province,
-        reportDistrict: report.district,
-        reportLocality: report.locality,
-      },
-      create: {
-        trackingTargetId: target.id,
-        reportId: report.id,
-        confidence,
-        reason,
-        status: "pendiente",
-        reportImageUrl: report.imageUrl,
-        reportCategory: report.category,
-        reportProvince: report.province,
-        reportDistrict: report.district,
-        reportLocality: report.locality,
-      },
+  const types: ("PERSON"|"VEHICLE")[] = [];
+  if (report.category === "Persona sospechosa" || report.category === "Delito / Robo") types.push("PERSON");
+  // Preserve vehicle matching from theft and other incident images as well.
+  if (report.category === "Vehículo sospechoso" || report.category === "Delito / Robo" || report.imageUrl) types.push("VEHICLE");
+  if (!types.length) return;
+  for (const type of types) {
+    const upper = await prisma.trackingTarget.findFirst({ where: { active: true, type }, orderBy: { id: "desc" }, select: { id: true } });
+    if (!upper) continue;
+    await prisma.trackingScan.upsert({
+      where: { reportId_type: { reportId: report.id, type } },
+      create: { reportId: report.id, type, maxTargetId: upper.id },
+      update: {},
     });
+  }
+  await processTrackingQueue(report.id);
+}
 
-    console.log(
-      `[TRACKING] Posible coincidencia: seguimiento #${target.id} ↔ reporte #${report.id} (${Math.round(confidence * 100)}%)`
-    );
+async function saveMatches(report: ReportForTracking, findings: { target: TrackingTarget; confidence: number; reason: string }[]) {
+  if (!findings.length) return;
+  // Do not resurrect a closed target or undo an operator's review.
+  const active = await prisma.trackingTarget.findMany({ where: { id: { in: findings.map(f=>f.target.id) }, active: true }, select: { id: true } });
+  const ids = new Set(active.map(t=>t.id));
+  const rows = findings.filter(f=>ids.has(f.target.id)).map(f=>({
+    trackingTargetId: f.target.id, reportId: report.id, confidence:f.confidence, reason:f.reason,
+    reportImageUrl: report.imageUrl, reportCategory: report.category,
+    reportProvince:report.province, reportDistrict:report.district, reportLocality:report.locality,
+  }));
+  if (!rows.length) return;
+  await prisma.trackingMatch.createMany({ data: rows, skipDuplicates:true });
+  for (const row of rows) {
+    await prisma.trackingMatch.updateMany({
+      where:{ trackingTargetId:row.trackingTargetId,reportId:row.reportId,status:"pendiente",confidence:{lt:row.confidence} },
+      data:{ confidence:row.confidence,reason:row.reason },
+    });
+  }
+}
+
+export async function processTrackingQueue(reportId?: number) {
+  const now = new Date();
+  const eligible = { status: { in: ["queued","running"] }, nextAttemptAt: { lte:now }, OR:[{leaseUntil:null},{leaseUntil:{lt:now}}], ...(reportId ? {reportId} : {}) };
+  const job = await prisma.trackingScan.findFirst({ where:eligible, orderBy:[{nextAttemptAt:"asc"},{reportId:"asc"}] });
+  if (!job) return;
+  const leaseToken = randomUUID();
+  const claimed = await prisma.trackingScan.updateMany({where:{...eligible,reportId:job.reportId,type:job.type},data:{leaseToken,leaseUntil:new Date(Date.now()+90000),status:"running"}});
+  if (!claimed.count) return;
+  const where={reportId:job.reportId,type:job.type,leaseToken};
+  const finish=async(data: {status:string;nextAttemptAt?:Date;failures?:number})=>prisma.trackingScan.updateMany({where,data:{...data,leaseToken:null,leaseUntil:null}});
+  try {
+    const report=await prisma.report.findUnique({where:{id:job.reportId},select:{id:true,category:true,description:true,imageUrl:true,province:true,district:true,locality:true,status:true}});
+    if (!report || report.status==="descartada") {await finish({status:"complete"});return;}
+    const type=job.type as "PERSON"|"VEHICLE";
+    const base={active:true,type,id:{lte:job.maxTargetId}};
+    const deadline=Date.now()+27000;
+    let cursor=job.textCursor, textComplete=job.textComplete;
+    // All text descriptions and plates are evaluated, paginated so old cases cannot be lost.
+    while(!textComplete && Date.now()<deadline-3000) {
+      const batch=await prisma.trackingTarget.findMany({where:{...base,id:{...base.id,gt:cursor}},orderBy:{id:"asc"},take:200});
+      if(!batch.length){textComplete=true;await prisma.trackingScan.updateMany({where,data:{textComplete:true}});break;}
+      const findings=batch.flatMap(target=>{
+        if (target.legacyVehicleWatchId && target.reason === "Seguimiento desde reporte #"+report.id) return [];
+        const exact=type==="VEHICLE"&&exactPlateInText(report.description,target.vehiclePlate);
+        const reference=type==="PERSON" ? [target.personFeatures,target.description].filter(Boolean).join(" ") : targetText(target);
+        const score=overlapScore(report.description,reference);
+        if(!exact && (score<.82 || words(reference).size<3 || words(report.description).size<3))return [];
+        return [{target,confidence:exact ? .99 : score,reason:exact?"Patente coincidente en la descripción. Requiere verificación.":"Descripción con alta similitud. Requiere verificación."}];
+      });
+      await saveMatches(report,findings);
+      cursor=batch.at(-1)!.id;
+      await prisma.trackingScan.updateMany({where,data:{textCursor:cursor}});
+    }
+    if(!textComplete){await finish({status:"queued",nextAttemptAt:new Date()});return;}
+    if(!report.imageUrl){await finish({status:"complete",failures:0});return;}
+    // One bounded visual batch per invocation. The cursor lives in the DB; each
+    // subsequent invocation continues where it stopped, even across deployments.
+    if(Date.now()>deadline-23000){await finish({status:"queued",nextAttemptAt:new Date()});return;}
+    const batch=await prisma.trackingTarget.findMany({where:{...base,id:{...base.id,gt:job.visualCursor},imageUrl:{not:null}},orderBy:{id:"asc"},take:8});
+    if(!batch.length){await finish({status:"complete",failures:0});return;}
+    const visual=await compareImages(report,type,batch.filter(t=>!t.legacyVehicleWatchId||t.reason!=="Seguimiento desde reporte #"+report.id));
+    const targetById=new Map(batch.map(t=>[t.id,t]));
+    await saveMatches(report,visual.map(v=>({target:targetById.get(v.targetId)!,confidence:v.confidence,reason:v.reason})));
+    await prisma.trackingScan.updateMany({where,data:{visualCursor:batch.at(-1)!.id,failures:0}});
+    await finish({status:"queued",nextAttemptAt:new Date(),failures:0});
+  }catch(error){
+    console.error("[TRACKING] Análisis nacional pendiente:", job.reportId,error instanceof Error?error.message:"error");
+    // Retry without dropping a page or repeating already reviewed matches.
+    await finish({status:"queued",failures:job.failures+1,nextAttemptAt:new Date(Date.now()+Math.min(300000,15000*2**Math.min(job.failures,5)))});
   }
 }

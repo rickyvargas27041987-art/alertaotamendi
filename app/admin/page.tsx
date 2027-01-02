@@ -265,6 +265,9 @@ const [aiError, setAiError] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<Array<{ id: number | string; actorName: string; action: string; details: string | null; createdAt: string }>>([]);
   const isInstitutional = !currentUser || currentUser.role === "INSTITUTIONAL";
   const [petMatchCount, setPetMatchCount] = useState(0);
+  const [communityTipCount, setCommunityTipCount] = useState(0);
+  const [nationalMatchCount, setNationalMatchCount] = useState(0);
+  const [nationalCrossCount, setNationalCrossCount] = useState(0);
   useEffect(() => {
     if (isInstitutional) return;
     const controller = new AbortController();
@@ -276,6 +279,9 @@ const [aiError, setAiError] = useState<string | null>(null);
         const response = await fetch("/api/admin/mascotas?summary=1", { cache: "no-store", signal: controller.signal });
         const data = await response.json();
         if (!controller.signal.aborted && response.ok && data.success) setPetMatchCount(Number(data.pending) || 0);
+        const tipResponse = await fetch("/api/admin/buscados?summary=1", { cache: "no-store", signal: controller.signal });
+        const tipData = await tipResponse.json();
+        if (!controller.signal.aborted && tipResponse.ok && tipData.success) setCommunityTipCount(Number(tipData.pending) || 0);
       } catch { /* No interrumpir el monitoreo principal. */ }
       finally { pending = false; }
     }
@@ -283,6 +289,25 @@ const [aiError, setAiError] = useState<string | null>(null);
     const timer = window.setInterval(() => void refreshPetCount(), 15_000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [isInstitutional]);
+
+  useEffect(() => {
+    if (isInstitutional) return;
+    const controller = new AbortController();
+    let pending = false;
+    async function refreshNational() {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const r = await fetch("/api/admin/tracking-matches?summary=1", {cache:"no-store",signal:controller.signal});
+        const data = await r.json();
+        if (!controller.signal.aborted && r.ok && data.success) { setNationalMatchCount(Number(data.pending)||0); setNationalCrossCount(Number(data.cross)||0); }
+      } catch { /* No interrumpir el centro. */ }
+      finally {pending=false;}
+    }
+    void refreshNational();
+    const timer=window.setInterval(()=>void refreshNational(),10000);
+    return()=>{controller.abort();window.clearInterval(timer);};
+  },[isInstitutional]);
 
   const [mapFocusTarget, setMapFocusTarget] = useState<{
     latitude: number;
@@ -1009,13 +1034,14 @@ const [aiError, setAiError] = useState<string | null>(null);
                 🎯 Seguimientos
               </a>
             )}
+            {!isInstitutional && <a href="/admin/buscados" className="rounded-2xl border border-teal-500/40 bg-teal-950/30 px-4 py-3 text-sm font-semibold text-teal-100">🔎 Buscados {communityTipCount > 0 && <span className="ml-1 rounded-full bg-teal-500 px-2 py-0.5 text-xs font-black text-slate-950" title="Aportes sin revisar">{communityTipCount}</span>}</a>}
             {!isInstitutional && <a href="/admin/mascotas" className="rounded-2xl border border-teal-500/40 bg-teal-950/30 px-4 py-3 text-sm font-semibold text-teal-100 hover:bg-teal-900/50">🐾 Mascotas {petMatchCount > 0 && <span className="ml-1 rounded-full bg-teal-500 px-2 py-0.5 text-xs font-black text-slate-950" title="Coincidencias pendientes">{petMatchCount}</span>}</a>}
             {!isInstitutional && (
               <a
                 href="/admin/coincidencias"
                 className="rounded-2xl border border-amber-500/40 bg-amber-950/25 px-4 py-3 text-sm font-semibold text-amber-100 hover:bg-amber-900/40"
               >
-                ⚠️ Coincidencias
+                ⚠️ Coincidencias {nationalMatchCount > 0 && <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-black text-slate-950">{nationalMatchCount}</span>}
               </a>
             )}
             {currentUser?.role === "ADMIN" && (
@@ -1034,6 +1060,8 @@ const [aiError, setAiError] = useState<string | null>(null);
             </button>
           </nav>
         </header>
+          {!isInstitutional && nationalMatchCount > 0 && <a href="/admin/coincidencias?avisos=1" role="status" className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-500 bg-violet-950/70 px-3 py-2 text-sm font-black text-violet-100"><span>⚠ {nationalMatchCount} aviso(s) de coincidencia sin leer {nationalCrossCount>0 ? "· "+nationalCrossCount+" interjurisdiccionales" : ""}</span><span>Ver coincidencias →</span></a>}
+
 
         <section aria-label="Resumen operativo" className="monitor-summary">
           <div className="monitor-metric border-red-500/40 bg-red-950/35 text-red-200" title="Prioridad crítica activa">

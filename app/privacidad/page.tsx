@@ -57,6 +57,8 @@ export default function PoliticaPrivacidad() {
         números de contacto u otros datos personales en las fotos y descripciones.
       </p>
 
+      <h2>Buscados</h2>
+      <p>El Centro puede publicar una copia revisada de la fotografía y una descripción pública de una mascota o un bien perdido o robado, previa verificación y autorización del responsable. Los avisos se muestran a usuarios cercanos durante su vigencia. Los datos de contacto y los aportes ciudadanos se reservan al personal autorizado. No publiques imágenes de personas ni datos privados. El centro puede retirar los avisos.</p>
       <h2>Notificaciones</h2>
 
       <p>

@@ -1174,98 +1174,10 @@ tu análisis es solamente apoyo para el operador.
       status: string;
     }> = [];
 
-    if (report.imageUrl) {
-      const activeVehicleWatches = await prisma.vehicleWatch.findMany({
-        where: {
-          active: true,
-          sourceReportId: {
-            not: report.id,
-          },
-        },
-        orderBy: {
-          createdAt: "desc",
-        },
-        take: 10,
-      });
-
-      for (const vehicle of activeVehicleWatches) {
-        const referenceDescription = [
-          vehicle.vehicleType ? `Tipo: ${vehicle.vehicleType}` : null,
-          vehicle.make ? `Marca: ${vehicle.make}` : null,
-          vehicle.model ? `Modelo: ${vehicle.model}` : null,
-          vehicle.color ? `Color: ${vehicle.color}` : null,
-          vehicle.plate ? `Patente: ${vehicle.plate}` : null,
-          vehicle.distinctive ? `Rasgos: ${vehicle.distinctive}` : null,
-          vehicle.visualSummary
-            ? `Resumen visual: ${vehicle.visualSummary}`
-            : null,
-        ]
-          .filter(Boolean)
-          .join("\n");
-
-        const comparison = await compareVehicleImages({
-          apiKey,
-          referenceImageUrl: vehicle.imageUrl,
-          candidateImageUrl: report.imageUrl,
-          referenceDescription:
-            referenceDescription || "Sin datos descriptivos adicionales.",
-        });
-
-        if (!comparison) {
-          continue;
-        }
-
-        const confidence = Math.max(
-          0,
-          Math.min(1, comparison.confidence)
-        );
-
-        if (!comparison.possibleMatch || confidence < 0.75) {
-          continue;
-        }
-
-        const savedMatch = await prisma.vehicleMatch.upsert({
-          where: {
-            vehicleWatchId_reportId: {
-              vehicleWatchId: vehicle.id,
-              reportId: report.id,
-            },
-          },
-          update: {
-            sourceReportId: vehicle.sourceReportId,
-            imageUrl: report.imageUrl,
-            confidence,
-            reason: comparison.reason,
-            detectedPlate: comparison.detectedPlate,
-            detectedMake: comparison.detectedMake,
-            detectedModel: comparison.detectedModel,
-            detectedColor: comparison.detectedColor,
-            detectedVehicleType: comparison.detectedVehicleType,
-            detectedDistinctive: comparison.detectedDistinctive,
-            visualSummary: comparison.visualSummary,
-            status: "pendiente",
-          },
-          create: {
-            vehicleWatchId: vehicle.id,
-            reportId: report.id,
-            sourceReportId: vehicle.sourceReportId,
-            imageUrl: report.imageUrl,
-            confidence,
-            reason: comparison.reason,
-            detectedPlate: comparison.detectedPlate,
-            detectedMake: comparison.detectedMake,
-            detectedModel: comparison.detectedModel,
-            detectedColor: comparison.detectedColor,
-            detectedVehicleType: comparison.detectedVehicleType,
-            detectedDistinctive: comparison.detectedDistinctive,
-            visualSummary: comparison.visualSummary,
-            status: "pendiente",
-          },
-        });
-
-        vehicleMatches.push(savedMatch);
-      }
-    }
+    // VehicleWatch references are synced into TrackingTarget by the national migration.
+    // The durable tracking queue handles new matches; retain historical response shape.
+    const historicalVehicleMatches = await prisma.vehicleMatch.findMany({ where: { reportId: report.id }, take: 200 });
+    vehicleMatches.push(...historicalVehicleMatches);
 
     /* =====================================================
        RESPUESTA AL CENTRO DE MONITOREO

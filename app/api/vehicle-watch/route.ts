@@ -191,28 +191,14 @@ export async function GET() {
 
     let vehicles = allVehicles;
     if (actor.role !== "ADMIN" && allVehicles.length) {
-      const watchIds = allVehicles.map((vehicle) => vehicle.id);
-      const matches = await prisma.vehicleMatch.findMany({
-        where: { vehicleWatchId: { in: watchIds } },
-        select: { vehicleWatchId: true, reportId: true },
-      });
-      const reportIds = Array.from(new Set([
-        ...allVehicles.map((vehicle) => vehicle.sourceReportId),
-        ...matches.map((match) => match.reportId),
-      ]));
       const reports = await prisma.report.findMany({
-        where: { id: { in: reportIds } },
-        select: { id: true, province: true, district: true, locality: true },
+        where: { id: { in: allVehicles.map(vehicle=>vehicle.sourceReportId) } },
+        select: { id:true,category:true,province:true,district:true,locality:true },
       });
-      const visibleReportIds = new Set(
-        reports.filter((report) => canOperateReport(actor, report)).map((report) => report.id)
-      );
-      const visibleWatchIds = new Set(
-        matches.filter((match) => visibleReportIds.has(match.reportId)).map((match) => match.vehicleWatchId)
-      );
-      vehicles = allVehicles.filter((vehicle) =>
-        visibleReportIds.has(vehicle.sourceReportId) || visibleWatchIds.has(vehicle.id)
-      );
+      const visibleReportIds=new Set(reports.filter(report=>canOperateReport(actor,report)).map(report=>report.id));
+      // Cross-zone hints appear in Coincidencias; the original watch stays private.
+      vehicles=allVehicles.filter(vehicle=>visibleReportIds.has(vehicle.sourceReportId));
+
     }
 
     return NextResponse.json({

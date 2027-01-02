@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 import Image from "next/image";
+import CommunitySearchGallery from "@/app/components/CommunitySearchGallery";
 import { brandIcon } from "@/lib/brand";
 import { PET_CATEGORY, petValidation, normalizeContact } from "@/lib/petReport.mjs";
 
@@ -1737,17 +1738,11 @@ export default function Home() {
 
         {mainView === "inicio" && (
           <>
-            <section className="pt-7">
-              <span className="rounded-full bg-red-500/10 px-3 py-1 text-xs font-bold text-red-300">
-                ACCESO RÁPIDO
-              </span>
-              <h2 className="mt-3 text-3xl font-black leading-tight">¿Qué necesitás hacer?</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-400">
-                Elegí una opción. Las funciones principales están separadas para que puedas encontrarlas rápido.
-              </p>
+            <section className="pt-3">
+              <h2 className="text-xl font-black leading-tight">¿Qué necesitás hacer?</h2>
             </section>
 
-            <section className="mt-6 space-y-3">
+            <section className="mt-3 space-y-2">
               <button
                 type="button"
                 onClick={() => {
@@ -1757,10 +1752,10 @@ export default function Home() {
                   setMainView("alertas");
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
-                className="relative w-full overflow-hidden rounded-3xl border-2 border-red-500 bg-[#020305] p-5 text-left shadow-[0_0_5px_rgba(255,35,55,0.95),0_0_15px_rgba(255,20,45,0.82),0_0_30px_rgba(255,0,35,0.38),inset_0_1px_0_rgba(255,255,255,0.10),inset_0_-2px_0_rgba(120,0,15,0.48)] transition-all active:translate-y-[2px] active:scale-[0.99]"
+                className="relative w-full overflow-hidden rounded-2xl border-2 border-red-500 bg-[#020305] p-3 text-left shadow-[0_0_5px_rgba(255,35,55,0.95),0_0_15px_rgba(255,20,45,0.82),0_0_30px_rgba(255,0,35,0.38),inset_0_1px_0_rgba(255,255,255,0.10),inset_0_-2px_0_rgba(120,0,15,0.48)] transition-all active:translate-y-[2px] active:scale-[0.99]"
               >
-                <div className="flex items-center gap-4">
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-red-500 text-3xl shadow-lg shadow-red-950/50">🚨</div>
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-red-500 text-2xl shadow-lg shadow-red-950/50">🚨</div>
                   <div className="min-w-0 flex-1">
                     <p className="text-xl font-black text-white">NUEVO REPORTE</p>
                     <p className="mt-1 text-xs leading-5 text-slate-400">Informá rápidamente una situación y enviá tu ubicación.</p>
@@ -1788,10 +1783,10 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => (window.location.href = "/mapa")}
-                className="w-full rounded-3xl border border-sky-400/50 bg-gradient-to-b from-sky-500/20 to-sky-950/50 p-5 text-left shadow-[0_4px_0_rgba(3,105,161,0.35),0_10px_20px_rgba(0,0,0,0.25)] transition-all active:translate-y-[2px]"
+                className="w-full rounded-2xl border border-sky-400/50 bg-gradient-to-b from-sky-500/20 to-sky-950/50 p-3 text-left shadow-[0_4px_0_rgba(3,105,161,0.35),0_10px_20px_rgba(0,0,0,0.25)] transition-all active:translate-y-[2px]"
               >
-                <div className="flex items-center gap-4">
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-sky-500/20 text-3xl">🗺️</div>
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-sky-500/20 text-2xl">🗺️</div>
                   <div className="min-w-0 flex-1">
                     <p className="text-lg font-black text-sky-100">Ver mapa</p>
                     <p className="mt-1 text-xs leading-5 text-slate-400">Consultá las alertas y situaciones recientes de la zona.</p>
@@ -1803,10 +1798,10 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => (window.location.href = "/mis-reportes")}
-                className="w-full rounded-3xl border border-amber-400/50 bg-gradient-to-b from-amber-500/20 to-amber-950/40 p-5 text-left shadow-[0_4px_0_rgba(180,83,9,0.35),0_10px_20px_rgba(0,0,0,0.25)] transition-all active:translate-y-[2px]"
+                className="w-full rounded-2xl border border-amber-400/50 bg-gradient-to-b from-amber-500/20 to-amber-950/40 p-3 text-left shadow-[0_4px_0_rgba(180,83,9,0.35),0_10px_20px_rgba(0,0,0,0.25)] transition-all active:translate-y-[2px]"
               >
-                <div className="flex items-center gap-4">
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-amber-500/20 text-3xl">📋</div>
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/20 text-2xl">📋</div>
                   <div className="min-w-0 flex-1">
                     <p className="text-lg font-black text-amber-100">Mis reportes</p>
                     <p className="mt-1 text-xs leading-5 text-slate-400">Revisá el estado de las alertas enviadas desde este dispositivo.</p>
@@ -1822,10 +1817,10 @@ export default function Home() {
                   setMessage("");
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
-                className="w-full rounded-3xl border border-emerald-400/45 bg-gradient-to-b from-emerald-500/18 to-emerald-950/45 p-5 text-left shadow-[0_4px_0_rgba(5,150,105,0.32),0_10px_20px_rgba(0,0,0,0.25)] transition-all active:translate-y-[2px]"
+                className="w-full rounded-2xl border border-emerald-400/45 bg-gradient-to-b from-emerald-500/18 to-emerald-950/45 p-3 text-left shadow-[0_4px_0_rgba(5,150,105,0.32),0_10px_20px_rgba(0,0,0,0.25)] transition-all active:translate-y-[2px]"
               >
-                <div className="flex items-center gap-4">
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 text-3xl">🏥</div>
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-500/15 text-2xl">🏥</div>
                   <div className="min-w-0 flex-1">
                     <p className="text-lg font-black text-emerald-100">Servicios útiles</p>
                     <p className="mt-1 text-xs leading-5 text-slate-400">Centros de salud, farmacias y comisarías cercanas.</p>
@@ -1839,26 +1834,12 @@ export default function Home() {
               <div className="mt-4 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-center text-sm font-semibold">{message}</div>
             )}
 
-            <section className="mt-6 rounded-3xl border border-slate-800 bg-slate-900/80 p-4">
-              <div className="flex items-start gap-3">
-                <div className="text-2xl">{notificationsEnabled ? "🔔" : "🔕"}</div>
-                <div className="flex-1">
-                  <h3 className="font-black">Alertas cercanas</h3>
-                  <p className="mt-1 text-xs leading-5 text-slate-400">
-                    Recibí avisos importantes reportados dentro de un radio aproximado de 5 km.
-                  </p>
-                  <button
-                    onClick={() => void toggleNotifications()}
-                    disabled={notificationBusy}
-                    className={`mt-3 rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50 ${notificationsEnabled ? "bg-slate-800" : "bg-yellow-500 text-slate-950"}`}
-                  >
-                    {notificationBusy ? "Procesando…" : notificationsEnabled ? "Desactivar avisos" : "Activar alertas cercanas"}
-                  </button>
-                </div>
-              </div>
-            </section>
+            <CommunitySearchGallery latitude={latitude} longitude={longitude} />
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs">
+              <span>Alertas cercanas · 5 km</span><span className={notificationsEnabled ? "text-emerald-300 font-bold" : "text-slate-400"}>{notificationChecked ? notificationsEnabled ? "🔔 Activas" : "🔕 Desactivadas" : "Comprobando…"}</span>
+            </div>
 
-            <section className="mt-5 grid grid-cols-2 gap-3">
+            <section className="mt-3 grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => setInfoOpen(true)}

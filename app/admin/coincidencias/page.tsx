@@ -27,6 +27,13 @@ type Match = {
   reportDistrict: string | null;
   reportLocality: string | null;
   outsideJurisdiction: boolean;
+  canReview: boolean;
+  unread: boolean;
+  unreadOrigin: boolean;
+  unreadDestination: boolean;
+  canSeeReportImage: boolean;
+  canSeeTargetImage: boolean;
+  routing: "origin" | "destination" | "both";
   createdAt: string;
   target: Target | null;
 };
@@ -35,21 +42,25 @@ export default function CoincidenciasPage() {
   const router = useRouter();
   const [matches, setMatches] = useState<Match[]>([]);
   const [status, setStatus] = useState("pendiente");
+  useEffect(()=>{if(new URLSearchParams(window.location.search).has("avisos"))setStatus("avisos");},[]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState("");
 
-  async function load(selectedStatus = status) {
-    setLoading(true);
+  async function load(selectedStatus = status, selectedPage = page, quiet = false, signal?: AbortSignal) {
+    if (!quiet) setLoading(true);
     setError("");
 
     try {
       const response = await fetch(
-        `/api/admin/tracking-matches?status=${encodeURIComponent(selectedStatus)}`,
-        { cache: "no-store" }
+        `/api/admin/tracking-matches?status=${encodeURIComponent(selectedStatus)}&page=${selectedPage}`,
+        { cache: "no-store", signal }
       );
       const data = await response.json();
+      if (signal?.aborted) return;
 
       if (response.status === 401) {
         router.push("/admin/login");
@@ -62,16 +73,22 @@ export default function CoincidenciasPage() {
       }
 
       setMatches(Array.isArray(data.matches) ? data.matches : []);
+      setTotal(Number(data.total)||0);
     } catch {
-      setError("No se pudo conectar con el Centro de Monitoreo.");
+      if(!signal?.aborted) setError("No se pudo conectar con el Centro de Monitoreo.");
     } finally {
-      setLoading(false);
+      if(!signal?.aborted&&!quiet) setLoading(false);
     }
   }
 
   useEffect(() => {
-    void load(status);
-  }, [status]);
+    const controller=new AbortController();
+    let pending=false;
+    const refresh=async(quiet=false)=>{if(pending||document.hidden)return;pending=true;try{await load(status,page,quiet,controller.signal);}finally{pending=false;}};
+    void refresh();
+    const timer=window.setInterval(()=>void refresh(true),10000);
+    return()=>{controller.abort();window.clearInterval(timer);};
+  }, [status,page]);
 
   async function review(match: Match, nextStatus: "confirmada" | "descartada") {
     const question =
@@ -105,6 +122,16 @@ export default function CoincidenciasPage() {
     }
   }
 
+  async function acknowledge(match: Match,side:"origin"|"destination") {
+    setBusyId(match.id); setError("");
+    try {
+      const response=await fetch("/api/admin/tracking-matches",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:match.id,action:"ack",side})});
+      const data=await response.json();
+      if(!response.ok||!data.success)throw new Error(data.error||"No se pudo registrar la recepción.");
+      await load(status);
+    }catch(e){setError(e instanceof Error?e.message:"No se pudo registrar.");}finally{setBusyId(null);}
+  }
+
   const term = search.trim().toLocaleLowerCase("es-AR");
   const visibleMatches = matches.filter((match) => !term || [match.target?.title, match.reportCategory, match.reportLocality, match.reportDistrict, match.reportProvince, match.reason, String(match.reportId)].some((value) => value?.toLocaleLowerCase("es-AR").includes(term)));
 
@@ -118,7 +145,7 @@ export default function CoincidenciasPage() {
             </p>
             <h1 className="text-xl font-black">⚠️ Coincidencias de seguimiento</h1>
             <p className="text-xs text-slate-400">
-              Comparación nacional automática. Toda coincidencia requiere revisión humana.
+              Comparación nacional sin filtro de jurisdicción. Avisos al centro de origen y al del reporte. Revisión humana obligatoria.
             </p>
           </div>
 
@@ -143,6 +170,7 @@ export default function CoincidenciasPage() {
 
         <section className="ops-toolbar">
           {[
+            ["avisos", "Avisos sin leer"],
             ["pendiente", "Pendientes"],
             ["confirmada", "Confirmadas"],
             ["descartada", "Descartadas"],
@@ -151,7 +179,7 @@ export default function CoincidenciasPage() {
             <button
               key={value}
               aria-pressed={status === value}
-              onClick={() => { setSearch(""); setStatus(value); }}
+              onClick={() => { setSearch(""); setPage(1); setStatus(value); }}
               className={`rounded-xl border px-4 py-2 text-sm font-bold ${
                 status === value
                   ? "border-amber-400 bg-amber-500/15 text-amber-200"
@@ -162,7 +190,7 @@ export default function CoincidenciasPage() {
             </button>
           ))}
           <input aria-label="Buscar coincidencias" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar reporte, referencia o localidad" className="ops-search flex-1 rounded-lg border border-slate-700 bg-slate-950 text-sm" />
-          <span className="text-xs text-slate-400">{loading ? "Cargando..." : `${visibleMatches.length} resultados`}</span>
+          <span className="text-xs text-slate-400">{loading ? "Cargando..." : `${visibleMatches.length} en esta página`}</span>
           <button type="button" disabled={loading} onClick={() => void load(status)} className="ops-button rounded-lg border border-slate-700 bg-slate-900 font-bold disabled:opacity-50">↻ Actualizar</button>
         </section>
 
@@ -207,7 +235,7 @@ export default function CoincidenciasPage() {
 
                   <div className="rounded-2xl bg-amber-500/10 px-4 py-2 text-right">
                     <p className="text-xs text-amber-300">SIMILITUD</p>
-                    <p className="text-2xl font-black text-amber-200">
+                    <p title="Puntuación de similitud orientativa; no verifica identidad" className="text-2xl font-black text-amber-200">
                       {Math.round(match.confidence * 100)}%
                     </p>
                   </div>
@@ -224,7 +252,7 @@ export default function CoincidenciasPage() {
                       />
                     ) : (
                       <div className="ops-match-image flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-950 text-4xl">
-                        {match.target?.type === "PERSON" ? "👤" : "🚗"}
+                        {!match.canSeeTargetImage ? <span className="p-2 text-center text-xs text-slate-400">Referencia reservada al centro de origen</span> : match.target?.type === "PERSON" ? "👤" : "🚗"}
                       </div>
                     )}
                   </div>
@@ -239,7 +267,7 @@ export default function CoincidenciasPage() {
                       />
                     ) : (
                       <div className="ops-match-image flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-950 text-4xl">
-                        📍
+                        {!match.canSeeReportImage ? <span className="p-2 text-center text-xs text-slate-400">Evidencia reservada al centro del reporte</span> : "📍"}
                       </div>
                     )}
                   </div>
@@ -247,7 +275,8 @@ export default function CoincidenciasPage() {
 
                 {match.outsideJurisdiction && (
                   <div className="mt-4 rounded-2xl border border-violet-500/30 bg-violet-950/30 p-3 text-sm font-bold text-violet-200">
-                    🌎 Coincidencia detectada fuera de la jurisdicción del seguimiento.
+                    🌎 Coincidencia interjurisdiccional · {match.routing==="origin"?"Tu búsqueda, reporte en otra zona":match.routing==="destination"?"Reporte de tu zona, búsqueda de otro centro":"Ambas zonas"}
+                    <p className="mt-1 text-xs font-normal">Origen de la búsqueda: {[match.target?.locality,match.target?.district,match.target?.province].filter(Boolean).join(" · ")||"Sin jurisdicción"}</p>
                   </div>
                 )}
 
@@ -269,7 +298,10 @@ export default function CoincidenciasPage() {
                   </p>
                 </div>
 
-                {status === "pendiente" && (
+                {match.unreadOrigin && <button disabled={busyId===match.id} onClick={()=>void acknowledge(match,"origin")} className="mt-3 w-full rounded-xl border border-violet-500 bg-violet-950 p-2 text-sm font-bold text-violet-100 disabled:opacity-50">✓ Recibido · centro de origen</button>}
+                {match.unreadDestination && <button disabled={busyId===match.id} onClick={()=>void acknowledge(match,"destination")} className="mt-3 w-full rounded-xl border border-violet-500 bg-violet-950 p-2 text-sm font-bold text-violet-100 disabled:opacity-50">✓ Recibido · centro del reporte</button>}
+                {match.status === "pendiente" && !match.canReview && <p className="mt-3 rounded-lg border border-slate-700 p-2 text-xs text-slate-300">El centro que inició el seguimiento debe revisar la coincidencia. Coordiná la verificación por los canales operativos.</p>}
+                {match.status === "pendiente" && match.canReview && (
                   <div className="mt-4 grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -293,7 +325,7 @@ export default function CoincidenciasPage() {
             ))}
           </div>
         )}
-        </div></section>
+        </div><div className="flex items-center justify-between gap-2 border-t border-slate-800 p-2 text-xs"><button disabled={page<=1} onClick={()=>setPage(p=>p-1)} className="rounded-lg border border-slate-700 px-3 py-2 disabled:opacity-40">← Anterior</button><span>Página {page} de {Math.max(1,Math.ceil(total/100))}</span><button disabled={page*100>=total} onClick={()=>setPage(p=>p+1)} className="rounded-lg border border-slate-700 px-3 py-2 disabled:opacity-40">Siguiente →</button></div></section>
       </div>
     </main>
   );

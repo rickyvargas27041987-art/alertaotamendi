@@ -129,6 +129,7 @@ model VehicleMatch {
 
 model TrackingTarget {
   id Int @id @default(autoincrement())
+  legacyVehicleWatchId Int? @unique
 
   type        String
   title       String
@@ -157,6 +158,8 @@ model TrackingTarget {
   vehicleType  String?
   distinctive  String?
 
+  communitySearch CommunitySearch?
+
   @@index([type, active])
   @@index([province, district, locality])
   @@index([vehiclePlate])
@@ -182,6 +185,8 @@ model TrackingMatch {
   reviewedById   Int?
   reviewedByName String?
   reviewedAt     DateTime?
+  originSeenAt DateTime?
+  reportSeenAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -926,6 +931,7 @@ model PetReport {
   kind String
   phone String
   lastScanAt DateTime?
+  communitySearch CommunitySearch?
   lostMatches PetMatch[] @relation("LostPet")
   foundMatches PetMatch[] @relation("FoundPet")
 
@@ -947,4 +953,62 @@ model PetMatch {
   @@unique([lostReportId, foundReportId])
   @@index([foundReportId])
   @@index([status])
+}
+
+model CommunitySearch {
+  id String @id @default(uuid())
+  petReportId Int? @unique
+  pet PetReport? @relation(fields: [petReportId], references: [reportId], onDelete: Cascade)
+  trackingTargetId Int? @unique
+  target TrackingTarget? @relation(fields: [trackingTargetId], references: [id], onDelete: Cascade)
+  category String
+  title String
+  description String
+  photo Bytes
+  province String
+  district String
+  locality String?
+  centerLatitude Float
+  centerLongitude Float
+  notificationStartedAt DateTime?
+  notificationStatus String @default("pending")
+  notificationSent Int @default(0)
+  notificationFailed Int @default(0)
+  active Boolean @default(true)
+  publishedAt DateTime @default(now())
+  expiresAt DateTime
+  tips CommunitySearchTip[]
+
+  @@index([province, district, active, expiresAt])
+}
+
+model CommunitySearchTip {
+  id Int @id @default(autoincrement())
+  searchId String
+  search CommunitySearch @relation(fields: [searchId], references: [id], onDelete: Cascade)
+  description String
+  phone String?
+  reviewed Boolean @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([searchId, reviewed, createdAt])
+}
+
+model TrackingScan {
+  reportId Int
+  type String
+  maxTargetId Int
+  textCursor Int @default(0)
+  visualCursor Int @default(0)
+  textComplete Boolean @default(false)
+  status String @default("queued")
+  leaseToken String?
+  leaseUntil DateTime?
+  nextAttemptAt DateTime @default(now())
+  failures Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([reportId, type])
+  @@index([status, nextAttemptAt, leaseUntil])
 }

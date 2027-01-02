@@ -10,7 +10,7 @@ function PetCard({ pet, scan, busy }: { pet: Pet; scan?: () => void; busy?: bool
       <div className="flex flex-wrap items-center gap-2"><span className={`rounded-md px-2 py-0.5 text-xs font-bold ${pet.kind === "lost" ? "bg-amber-950 text-amber-200" : "bg-teal-950 text-teal-200"}`}>{pet.kind === "lost" ? "Perdida" : "Encontrada"}</span><span className="text-xs text-slate-400">#{pet.reportId} · {pet.report.status}</span></div>
       <p className="break-words text-sm text-white">{pet.report.description}</p>
       <p className="text-xs text-slate-400">{[pet.report.locality, pet.report.district, pet.report.province].filter(Boolean).join(" · ")} · {new Date(pet.report.createdAt).toLocaleString("es-AR")}</p>
-      <div className="flex flex-wrap items-center gap-2"><a href={"tel:" + pet.phone} className="rounded-lg bg-teal-950 px-2 py-1.5 text-sm font-bold text-teal-200">☎ {pet.phone}</a>{scan && <button disabled={busy} onClick={scan} className="rounded-lg border border-slate-600 px-2 py-1.5 text-xs font-bold disabled:opacity-50">{busy ? "Procesando…" : "Buscar coincidencias"}</button>}</div>
+      <div className="flex flex-wrap items-center gap-2"><a href={"tel:" + pet.phone} className="rounded-lg bg-teal-950 px-2 py-1.5 text-sm font-bold text-teal-200">☎ {pet.phone}</a>{scan && <a href={`/admin/buscados?type=pet&id=${pet.reportId}`} className="rounded-lg border border-teal-700 px-2 py-1.5 text-xs font-bold text-teal-200">🔎 Publicar en Buscados</a>}{scan && <button disabled={busy} onClick={scan} className="rounded-lg border border-slate-600 px-2 py-1.5 text-xs font-bold disabled:opacity-50">{busy ? "Procesando…" : "Buscar coincidencias"}</button>}</div>
     </div>
   </article>;
 }
