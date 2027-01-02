@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import TrackingPhotoInput from "@/app/components/TrackingPhotoInput";
 import { matchesTrackingSearch, validateTrackingPhoto } from "@/lib/trackingForm.mjs";
+import { canonicalJurisdiction } from "@/lib/reportJurisdiction.mjs";
 import type { LocalidadArgentina } from "@/app/data/localidadesArgentina";
 
 type Zone = { province: string; district: string; locality: string | null };
@@ -50,6 +51,8 @@ export default function SeguimientosPage() {
   const [preview, setPreview] = useState<{ url: string; title: string } | null>(null);
   const [sortBy, setSortBy] = useState<"recent" | "oldest">("recent");
   const [localities, setLocalities] = useState<LocalidadArgentina[]>([]);
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogRetry, setCatalogRetry] = useState(0);
   const savedDrafts = useRef<Partial<Record<"PERSON" | "VEHICLE", { form: typeof emptyForm; photo: File | null; photoError: string }>>>({});
   const savedUploads = useRef(new WeakMap<File, string>());
   const savingRef = useRef(false);
@@ -87,9 +90,10 @@ export default function SeguimientosPage() {
   useEffect(() => { void load(); }, []);
   useEffect(() => {
     let active = true;
-    import("@/app/data/localidadesArgentina").then(data => { if (active) setLocalities(data.localidadesArgentina); }).catch(() => {});
+    setCatalogError(false);
+    import("@/app/data/localidadesArgentina").then(data => { if (active) setLocalities(data.localidadesArgentina); }).catch(() => { if (active) setCatalogError(true); });
     return () => { active = false; };
-  }, []);
+  }, [catalogRetry]);
 
   const receivePhoto = useCallback((files: File[]) => {
     if (savingRef.current) return;
@@ -141,6 +145,9 @@ export default function SeguimientosPage() {
   const districtOptions = useMemo(() => [...new Set(localities.filter(l => l.provincia === form.province).map(l => l.municipio || l.departamento || "").filter(Boolean))].sort((a,b) => a.localeCompare(b,"es")), [localities, form.province]);
   const localityOptions = useMemo(() => [...new Set(localities.filter(l => l.provincia === form.province && (l.municipio || l.departamento) === form.district).map(l => l.nombre))].sort((a,b) => a.localeCompare(b,"es")), [localities, form.province, form.district]);
 
+  const confirmedZone = useMemo(() => canonicalJurisdiction(form, localities), [form.province,form.district,form.locality,localities]);
+  const validSelection = Boolean(confirmedZone && (!form.locality || confirmedZone.locality));
+
   function switchType(type: "PERSON" | "VEHICLE") {
     if (type === tab || savingRef.current) return;
     savedDrafts.current[tab] = { form, photo, photoError };
@@ -163,7 +170,7 @@ export default function SeguimientosPage() {
     const title = form.title.trim() || (tab === "VEHICLE" ? form.vehiclePlate.trim().toUpperCase() : "");
     if (title.length < 2) { setError(tab === "PERSON" ? "Ingresá un nombre o una referencia." : "Ingresá una patente o referencia."); return; }
     if (form.reason.trim().length < 2) { setError("Indicá brevemente el motivo del seguimiento."); return; }
-    if (!form.province.trim() || !form.district.trim()) { setError("Falta la provincia o el partido/departamento."); return; }
+    if (!validSelection) { setError("Seleccioná una provincia, partido y, si corresponde, una localidad del catálogo."); return; }
     if (restrictedZone && !allowedZone) { setError("Seleccioná una jurisdicción asignada a tu cuenta."); return; }
     if (photoError) return;
     if (photo) {
@@ -235,18 +242,23 @@ export default function SeguimientosPage() {
               <option value={-1} disabled>Seleccioná una jurisdicción</option>
               {zones.map((zone, i) => <option key={i} value={i}>{zone.locality ? `${zone.locality} · ` : ""}{zone.district} · {zone.province}</option>)}
             </select>
-            {allowedZone && !allowedZone.locality && <input aria-label="Localidad opcional" list="tracking-localities" value={form.locality} onChange={e => setForm({ ...form, locality: e.target.value })} placeholder="Localidad (opcional)" className="mt-1 w-full border border-slate-700 bg-slate-950" />}
+            {allowedZone && !allowedZone.locality && <select aria-label="Localidad opcional" value={form.locality} disabled={!localities.length} onChange={e => setForm({ ...form, locality: e.target.value })} className="mt-1 w-full border border-slate-700 bg-slate-950"><option value="">Todo el partido / departamento</option>{localityOptions.map(value => <option key={value} value={value}>{value}</option>)}</select>}
           </> : <p className="text-xs text-amber-300">Tu cuenta no tiene jurisdicciones asignadas.</p> : <div className="ops-jurisdiction">
-            <input aria-label="Provincia" list="tracking-provinces" value={form.province} onChange={e => setForm({ ...form, province: e.target.value, district: "", locality: "" })} placeholder="Provincia" className="border border-slate-700 bg-slate-950" required />
-            <input aria-label="Partido o departamento" list="tracking-districts" value={form.district} onChange={e => setForm({ ...form, district: e.target.value, locality: "" })} placeholder="Partido / departamento" className="border border-slate-700 bg-slate-950" required />
-            <input aria-label="Localidad" list="tracking-localities" value={form.locality} onChange={e => setForm({ ...form, locality: e.target.value })} placeholder="Localidad (opcional)" className="border border-slate-700 bg-slate-950" />
+            <select aria-label="Provincia" value={form.province} disabled={!localities.length} onChange={e => setForm(current => ({ ...current, province: e.target.value, district: "", locality: "" }))} className="border border-slate-700 bg-slate-950" required>
+              <option value="">{localities.length ? "Provincia" : "Cargando…"}</option>{provinceOptions.map(value => <option key={value} value={value}>{value}</option>)}
+            </select>
+            <select aria-label="Partido o departamento" value={form.district} disabled={!form.province || !districtOptions.length} onChange={e => setForm(current => ({ ...current, district: e.target.value, locality: "" }))} className="border border-slate-700 bg-slate-950" required>
+              <option value="">Partido / departamento</option>{districtOptions.map(value => <option key={value} value={value}>{value}</option>)}
+            </select>
+            <select aria-label="Localidad" value={form.locality} disabled={!form.district || !localityOptions.length} onChange={e => setForm(current => ({ ...current, locality: e.target.value }))} className="border border-slate-700 bg-slate-950">
+              <option value="">Localidad (opcional)</option>{localityOptions.map(value => <option key={value} value={value}>{value}</option>)}
+            </select>
           </div>}
-          <datalist id="tracking-provinces">{provinceOptions.map(value => <option key={value} value={value} />)}</datalist>
-          <datalist id="tracking-districts">{districtOptions.map(value => <option key={value} value={value} />)}</datalist>
-          <datalist id="tracking-localities">{localityOptions.map(value => <option key={value} value={value} />)}</datalist>
+          {catalogError && <p role="status" className="mt-2 text-xs text-amber-200">No se pudo cargar el catálogo de jurisdicciones. <button type="button" onClick={() => setCatalogRetry(value => value + 1)} className="underline">Reintentar</button></p>}
+          {!catalogError && localities.length > 0 && form.province && form.district && !validSelection && <p role="status" className="mt-2 text-xs text-amber-200">La jurisdicción no coincide con el catálogo. Seleccioná una opción válida.</p>}
         </div>
         </fieldset>
-        <button type="submit" disabled={saving || !currentUser || Boolean(photoError) || (restrictedZone && !allowedZone)} className="ops-submit rounded-xl bg-cyan-600 font-black hover:bg-cyan-500 disabled:opacity-50">{saving ? "Guardando…" : "🎯 Crear seguimiento"}</button>
+        <button type="submit" disabled={saving || !currentUser || !validSelection || Boolean(photoError) || (restrictedZone && !allowedZone)} className="ops-submit rounded-xl bg-cyan-600 font-black hover:bg-cyan-500 disabled:opacity-50">{saving ? "Guardando…" : "🎯 Crear seguimiento"}</button>
       </form>
 
       <section className="ops-pane ops-compact rounded-2xl border border-slate-800 bg-slate-900/70">

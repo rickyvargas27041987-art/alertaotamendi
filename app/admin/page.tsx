@@ -791,6 +791,9 @@ const [aiError, setAiError] = useState<string | null>(null);
       high: immediateReports.filter(r => reportPriority(r) === "high").length,
       normal: immediateReports.filter(r => ["medium","low"].includes(reportPriority(r))).length,
       unassignedJurisdiction: reports.filter(missingJurisdiction).length,
+      unassignedDiscarded: reports.filter(r=>missingJurisdiction(r)&&r.status==="descartada").length,
+      unassignedResolved: reports.filter(r=>missingJurisdiction(r)&&r.status==="resuelta").length,
+      unassignedGps: reports.filter(r=>missingJurisdiction(r)&&validReportCoordinates(r)).length,
       activeUnassigned: immediateReports.filter(missingJurisdiction).length,
   }), [reports,immediateReports]);
   const visibleImmediate = immediateReports.filter(r=>!isArchivedReport(r,currentMinute) && (!emergencyMode || ["critical","high"].includes(reportPriority(r))));
@@ -875,7 +878,9 @@ const [aiError, setAiError] = useState<string | null>(null);
       );
     }).sort((a,b)=>["immediate","overdue"].includes(deskFocus)?compareImmediate(a,b):new Date(b.createdAt).getTime()-new Date(a.createdAt).getTime());
   }, [reports, search, statusFilter, categoryFilter, onlyUnreviewed, onlyUnassignedJurisdiction, alertasSinRevisar, emergencyMode, deskFocus,currentMinute]);
-  const recoverableBatch = filteredReports.filter(r=>missingJurisdiction(r)&&validReportCoordinates(r)&&!repairAttempted.includes(r.id)&&currentMinute-new Date(r.createdAt).getTime()>=60000).slice(0,5).map(r=>r.id);
+  const recoverableBatch = filteredReports.filter(r=>missingJurisdiction(r)&&validReportCoordinates(r)&&!repairAttempted.includes(r.id)&&currentMinute-new Date(r.createdAt).getTime()>=60000)
+    .sort((a,b)=>Number(b.status!=="descartada")-Number(a.status!=="descartada") || Number(isImmediateReport(b,currentMinute))-Number(isImmediateReport(a,currentMinute)))
+    .slice(0,5).map(r=>r.id);
 
   const historyReports = useMemo(() => {
     const term = historySearch.trim().toLowerCase();
@@ -1075,7 +1080,11 @@ const [aiError, setAiError] = useState<string | null>(null);
             )}
           <button onClick={() => { resetDeskReportFilters(); setStatusFilter("en_analisis"); setDeskFocus("any"); showDeskReports(); }} className="monitor-metric border-slate-700 bg-slate-900 text-blue-200 hover:bg-slate-800"><span>En análisis</span><strong>{totals.inAnalysis}</strong></button>
           {currentUser?.role === "ADMIN" && totals.unassignedJurisdiction > 0 && (
-            <button onClick={() => { resetDeskReportFilters(); setOnlyUnassignedJurisdiction(!onlyUnassignedJurisdiction); showDeskReports(); }} aria-pressed={onlyUnassignedJurisdiction} className={`monitor-metric border-amber-500/40 text-amber-100 ${onlyUnassignedJurisdiction ? "bg-amber-800" : "bg-amber-950/35 hover:bg-amber-950/60"}`} title={`${totals.activeUnassigned} en atención inmediata; incluye histórico`}><span>⚠ Sin jurisdicción</span><strong>{totals.unassignedJurisdiction}</strong></button>
+            <button onClick={() => { resetDeskReportFilters(); setOnlyUnassignedJurisdiction(!onlyUnassignedJurisdiction); showDeskReports(); }} aria-pressed={onlyUnassignedJurisdiction}
+              className={`monitor-metric ${totals.activeUnassigned > 0 ? "border-amber-500/40 bg-amber-950/35 text-amber-100" : "border-slate-700 bg-slate-900 text-slate-300"} ${onlyUnassignedJurisdiction ? "ring-1 ring-cyan-500" : "hover:bg-slate-800"}`}
+              title={`${totals.activeUnassigned} requieren atención inmediata · ${totals.unassignedJurisdiction} en total, de los cuales ${totals.unassignedDiscarded} descartados`}>
+              <span>{totals.activeUnassigned > 0 ? "⚠ Sin jurisdicción activa" : "Sin jurisdicción · revisión"}</span><strong>{totals.activeUnassigned > 0 ? totals.activeUnassigned : totals.unassignedJurisdiction}</strong>
+            </button>
           )}
 
         </section>
@@ -1390,7 +1399,10 @@ const [aiError, setAiError] = useState<string | null>(null);
             <div className="monitor-unassigned rounded-lg border border-amber-500/40 bg-amber-950/30 p-2 text-xs text-amber-200 space-y-2">
               <button onClick={() => setOnlyUnassignedJurisdiction(false)}>⚠ Sin jurisdicción · Quitar filtro ✕</button>
               {currentUser?.role==="ADMIN" && <>
-                <p>{totals.activeUnassigned} requieren atención · {totals.unassignedJurisdiction-totals.activeUnassigned} restantes (incluye archivo). Abrí cada detalle para confirmar una zona manualmente.</p>
+                <p><strong>{totals.unassignedJurisdiction} sin asignación completa</strong> · {totals.activeUnassigned} requieren atención inmediata.</p>
+                <p>{totals.unassignedDiscarded} descartados · {totals.unassignedResolved} resueltos · {totals.unassignedJurisdiction-totals.unassignedDiscarded-totals.unassignedResolved} en otros estados.</p>
+                <p>{totals.unassignedGps} con coordenadas en rango válido · {totals.unassignedJurisdiction-totals.unassignedGps} sin GPS válido. Se recuperan primero los no descartados; la localidad se deja sin confirmar si GeoRef no la identifica.</p>
+                <p>Los descartados permanecen en el historial y no generan zonas calientes. Abrí cada detalle si hace falta confirmar una jurisdicción manualmente.</p>
                 <button className="underline text-cyan-200" onClick={()=>{resetDeskReportFilters();setDeskFocus("locality");}}>Revisar también reportes con partido pero sin localidad</button>
                 <div className="flex flex-wrap gap-2"><button disabled={repairBusy||!recoverableBatch.length} onClick={()=>void recoverBatch(recoverableBatch)} className="rounded-lg bg-cyan-800 px-2 py-1.5 font-bold text-white disabled:opacity-40">{repairBusy?"Recuperando por GPS…":`Recuperar por GPS (${recoverableBatch.length})`}</button>
                 {repairAttempted.length>0&&<button disabled={repairBusy} onClick={()=>{setRepairAttempted([]);setRepairNotice([]);}} className="rounded-lg border border-slate-600 px-2 py-1.5">Reintentar fallidos</button>}</div>

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ownedMediaPath } from "@/lib/reportMediaRetention.mjs";
+import { localidadesArgentina } from "@/app/data/localidadesArgentina";
+import { canonicalJurisdiction } from "@/lib/reportJurisdiction.mjs";
 import { isTrackingPhotoUrl } from "@/lib/trackingForm.mjs";
 import { audit, canManageCenter, getMonitorActor, type MonitorActor } from "@/lib/monitorAuth";
 
@@ -39,13 +41,13 @@ export async function POST(request: Request) {
     const type = String(body.type ?? "").toUpperCase();
     const title = String(body.title ?? "").trim();
     const reason = String(body.reason ?? "").trim();
-    const province = String(body.province ?? "").trim();
-    const district = String(body.district ?? "").trim();
-    const locality = clean(body.locality);
+    const requestedZone = {province:clean(body.province),district:clean(body.district),locality:clean(body.locality)};
     const imageUrl = clean(body.imageUrl);
     if (!VALID_TYPES.includes(type as (typeof VALID_TYPES)[number])) return NextResponse.json({ success: false, error: "Tipo de seguimiento inválido." }, { status: 400 });
     if (title.length < 2 || reason.length < 2) return NextResponse.json({ success: false, error: "Completá una referencia y el motivo." }, { status: 400 });
-    if (!province || !district) return NextResponse.json({ success: false, error: "La jurisdicción está incompleta." }, { status: 400 });
+    const zone = canonicalJurisdiction(requestedZone, localidadesArgentina);
+    if (!zone || (requestedZone.locality && !zone.locality)) return NextResponse.json({ success: false, error: "Seleccioná una jurisdicción válida del catálogo." }, { status: 400 });
+    const { province, district, locality } = zone;
     if (!actorAllowsZone(actor, province, district, locality)) return NextResponse.json({ success: false, error: "No tenés permiso para crear seguimientos en esa jurisdicción." }, { status: 403 });
     if (imageUrl && !isTrackingPhotoUrl(imageUrl, process.env.NEXT_PUBLIC_SUPABASE_URL)) return NextResponse.json({ success: false, error: "La foto debe cargarse desde el formulario de seguimiento." }, { status: 400 });
     const target = await prisma.$transaction(async tx=>{

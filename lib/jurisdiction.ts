@@ -15,12 +15,13 @@ export async function resolveJurisdiction(
   longitude: number
 ): Promise<Jurisdiction> {
   try {
-    const url = new URL("https://apis.datos.gob.ar/georef/api/ubicacion");
+    const url = new URL("https://apis.datos.gob.ar/georef/api/v2.0/ubicacion");
     url.searchParams.set("lat", String(latitude));
     url.searchParams.set("lon", String(longitude));
 
     const response = await fetch(url, {
       cache: "no-store",
+      headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(8_000),
     });
     if (!response.ok) return EMPTY_JURISDICTION;
@@ -28,13 +29,14 @@ export async function resolveJurisdiction(
     const data = await response.json();
     const location = data?.ubicacion;
 
+    const name = (value: unknown): string | null => typeof value === "string" && value.trim() ? value.trim() : null;
+
     return {
-      province: location?.provincia?.nombre ?? null,
-      district:
-        location?.municipio?.nombre ??
-        location?.departamento?.nombre ??
-        null,
-      locality: location?.localidad?.nombre ?? null,
+      province: name(location?.provincia?.nombre),
+      district: name(location?.municipio?.nombre) ?? name(location?.departamento?.nombre),
+      // GeoRef ubicación confirma provincia y municipio/departamento.
+      // No deducir localidad a partir de centroides cercanos.
+      locality: name(location?.localidad?.nombre),
     };
   } catch (error) {
     console.error("No se pudo resolver la jurisdicción:", error);
