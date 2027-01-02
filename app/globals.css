@@ -439,3 +439,52 @@ body {
 /* Installed app: avoid accidental page pinch/double-tap; Leaflet handles map zoom itself. */
 html.otam-installed-app body { touch-action: pan-x pan-y; }
 html.otam-installed-app .leaflet-container { touch-action: none; }
+
+/* Centro OTAM: navegación por tareas; conserva el panel operativo y los diálogos. */
+.monitor-desk-redesigned .monitor-header { padding: 8px 12px; }
+.monitor-menu-toggle {
+  display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px;
+  border: 1px solid #334155; border-radius: 8px; background: #0b1425; color: #cbd5e1;
+}
+.monitor-menu-toggle:hover { background: #203248; color: #fff; }
+.monitor-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.monitor-layout-menu { grid-template-columns: 186px minmax(0,1fr); }
+.monitor-content { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
+.monitor-navigation {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  border: 1px solid #263247; border-radius: 14px; background: #0e1728; padding: 8px;
+}
+.monitor-navigation[hidden] { display: none; }
+.monitor-navigation-content { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.monitor-menu-group { display: flex; flex-direction: column; gap: 2px; padding: 5px 0 9px; }
+.monitor-menu-group + .monitor-menu-group { border-top: 1px solid #263247; padding-top: 11px; }
+.monitor-menu-group > h2 { padding: 0 8px 4px; font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: #8fa5bc; font-weight: 700; }
+.monitor-menu-group > :is(a,button), .monitor-navigation-footer > button {
+  display: block; text-align: left; width: 100%; min-width: 0; min-height: 34px;
+  padding: 8px; font-size: 12px; line-height: 1.35; font-weight: 600;
+  color: #d6e2ef; background: transparent; border: 1px solid transparent; border-radius: 7px;
+  box-shadow: none; overflow-wrap: anywhere;
+}
+.monitor-menu-group > :is(a,button):hover, .monitor-navigation-footer > button:hover { background: #1b2b40; border-color: #34465b; color: #fff; }
+.monitor-menu-group > [aria-current=page] { color: #a5f3fc; background: #123746; border-color: #246277; }
+.monitor-menu-count { display: inline-block; margin-left: 3px; padding: 1px 6px; border-radius: 99px; color: #cffafe; background: #155e75; font-size: 10px; font-weight: 800; }
+.monitor-menu-alert { background: #78350f; color: #fde68a; }
+.monitor-navigation-footer { border-top: 1px solid #263247; padding-top: 5px; flex-shrink: 0; }
+.monitor-navigation-footer > p { font-size: 11px; padding: 4px 8px; color: #94a3b8; }
+.monitor-navigation-footer > button { color: #b6c5d6; }
+.monitor-map-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.monitor-map-actions > select, .monitor-map-expand { padding: 5px 9px; font-size: 12px; }
+.monitor-map-expand { border: 1px solid #334155; border-radius: 8px; background: #0b1425; color: #cbd5e1; font-weight: 700; }
+.monitor-map-expand:hover, .monitor-map-expand[aria-pressed=true] { border-color: #22d3ee; color: #cffafe; background: #123441; }
+.monitor-connection-notice { color: #fde68a; border: 1px solid #785519; background: #2c230f; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600; }
+@media (min-width: 1000px) and (min-height: 560px) {
+  .monitor-desk-redesigned .monitor-layout { flex: 1; min-height: 0; }
+  .monitor-desk-redesigned .monitor-workspace { grid-template-columns: minmax(0, 1fr) minmax(290px, 32%); }
+  .monitor-desk-redesigned .monitor-workspace-expanded { grid-template-columns: minmax(0, 1fr) minmax(255px, 25%); }
+}
+@media (min-width: 1500px) { .monitor-layout-menu { grid-template-columns: 210px minmax(0,1fr); } }
+@media (max-width: 999px) {
+  .monitor-layout-menu { grid-template-columns: minmax(0,1fr); }
+  .monitor-navigation-content { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 8px; }
+  .monitor-menu-group + .monitor-menu-group { border-top: 0; padding-top: 5px; }
+}

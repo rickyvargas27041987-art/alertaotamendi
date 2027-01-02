@@ -23,15 +23,22 @@ type PersonPatternAlert = {
 };
 
 type Props = {
+  open?: boolean;
+  onClose?: () => void;
   onOpenReport: (reportId: number) => void;
 };
 
 export default function PersonPatternAlerts({
   onOpenReport,
+  open = false,
+  onClose,
 }: Props) {
   const [alerts, setAlerts] = useState<PersonPatternAlert[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionId, setActionId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState<number[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const initializedRef = useRef(false);
   const knownAlertsRef = useRef(new Set<number>());
@@ -115,9 +122,12 @@ export default function PersonPatternAlerts({
         !data.success ||
         !Array.isArray(data.alerts)
       ) {
+        setLoadFailed(true);
+        if (response.status === 401 || response.status === 403) setAlerts([]);
         return;
       }
 
+      setLoadFailed(false);
       const nextAlerts =
         data.alerts as PersonPatternAlert[];
 
@@ -129,6 +139,7 @@ export default function PersonPatternAlerts({
       if (initializedRef.current && hasNew) playPatternAlarm();
       initializedRef.current = true;
     } catch (error) {
+      setLoadFailed(true);
       console.error(
         "Error cargando alertas de patrón:",
         error
@@ -197,14 +208,42 @@ export default function PersonPatternAlerts({
     }
   }
 
-  if (loading || alerts.length === 0) {
-    return null;
+  const alert = open
+    ? alerts.find(item => item.id === selectedId) ?? alerts[0]
+    : alerts.find(item => item.mapActive === true && !dismissed.includes(item.id));
+
+  if (!open && (loading || !alert || loadFailed)) return null;
+
+  function closePanel() {
+    if (alert) setDismissed(previous => previous.includes(alert.id) ? previous : [...previous, alert.id]);
+    onClose?.();
+  }
+  function openReport(reportId: number) {
+    closePanel();
+    onOpenReport(reportId);
   }
 
-  const alert = alerts[0];
-
   return (
-    <div className="fixed bottom-4 right-4 z-[99998] w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-3xl border-2 border-amber-400 bg-slate-950 shadow-2xl shadow-black/50">
+    <div role={open ? "dialog" : "region"} aria-label="Perímetros preventivos" aria-modal={open || undefined}
+      className={open ? "fixed inset-0 z-[99998] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm" : "fixed bottom-4 right-4 z-[99998] w-[calc(100%-2rem)] max-w-lg"}>
+      <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-950 shadow-2xl">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 p-3">
+          <div><h2 className="font-black text-white">Perímetros preventivos</h2><p className="text-xs text-slate-400">{open ? "Patrones vigentes y pendientes de revisión" : "Nueva coincidencia por revisar"}</p></div>
+          <button type="button" onClick={closePanel} aria-label="Cerrar panel sin cambiar el estado" className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-bold hover:bg-slate-800">Cerrar</button>
+        </div>
+        {open && <div className="border-b border-slate-800 p-3">
+          {loadFailed && <p role="status" className="mb-2 rounded-lg bg-amber-950 p-2 text-sm text-amber-200">No se pudo actualizar la lista. {alerts.length ? "Se muestran los datos recibidos anteriormente." : "Reintentando…"}</p>}
+          {alerts.length > 0 && <>
+            <div className="mb-2 flex flex-wrap gap-2 text-xs font-semibold"><span className="rounded-lg bg-emerald-950 px-3 py-2 text-emerald-200">Vigentes: {alerts.filter(item => item.mapActive === true).length}</span><span className="rounded-lg bg-slate-800 px-3 py-2 text-slate-200">Pendientes de revisión: {alerts.length}</span></div>
+            <label className="block text-xs text-slate-400">Seleccionar coincidencia
+              <select value={alert?.id ?? ""} onChange={event => setSelectedId(Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-sm text-white">
+                {alerts.map(item => <option key={item.id} value={item.id}>#{item.id} · {item.category} · {item.mapActive === true ? "Vigente" : "No vigente"} · {item.reportCount} reportes</option>)}
+              </select>
+            </label>
+          </>}
+          {!alert && !loadFailed && <p className="py-5 text-center text-sm text-slate-300">{loading ? "Cargando perímetros…" : "No hay perímetros pendientes de revisión."}</p>}
+        </div>}
+        {alert && <>
       <div className="border-b border-amber-400/30 bg-amber-500/15 p-4">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -265,7 +304,7 @@ export default function PersonPatternAlerts({
             {alert.reportIds.map((reportId) => (
               <button
                 key={reportId}
-                onClick={() => onOpenReport(reportId)}
+                onClick={() => openReport(reportId)}
                 className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/20"
               >
                 #{reportId}
@@ -277,7 +316,7 @@ export default function PersonPatternAlerts({
         <div className="grid gap-2 sm:grid-cols-3">
           <button
             onClick={() =>
-              onOpenReport(alert.triggerReportId)
+              openReport(alert.triggerReportId)
             }
             className="rounded-xl bg-amber-400 px-3 py-3 text-xs font-black text-black hover:bg-amber-300"
           >
@@ -285,7 +324,7 @@ export default function PersonPatternAlerts({
           </button>
 
           <button
-            disabled={actionId === alert.id}
+            disabled={actionId === alert.id || loadFailed}
             onClick={() =>
               void changeStatus(
                 alert.id,
@@ -298,7 +337,7 @@ export default function PersonPatternAlerts({
           </button>
 
           <button
-            disabled={actionId === alert.id}
+            disabled={actionId === alert.id || loadFailed}
             onClick={() =>
               void changeStatus(
                 alert.id,
@@ -312,7 +351,7 @@ export default function PersonPatternAlerts({
         </div>
 
         <button
-          disabled={actionId === alert.id}
+          disabled={actionId === alert.id || loadFailed}
           onClick={() =>
             void changeStatus(
               alert.id,
@@ -327,6 +366,8 @@ export default function PersonPatternAlerts({
         <p className="text-[10px] leading-4 text-slate-500">
           Esta alerta es preventiva: informa coincidencias entre reportes y no identifica ni acusa a ninguna persona.
         </p>
+      </div>
+        </>}
       </div>
     </div>
   );

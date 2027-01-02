@@ -253,6 +253,16 @@ const [aiError, setAiError] = useState<string | null>(null);
   const [historyTo, setHistoryTo] = useState("");
   const [emergencyMode, setEmergencyMode] = useState(false);
   const [operationalView, setOperationalView] = useState(false);
+  const [navigationOpen, setNavigationOpen] = useState(true);
+  const [patternsOpen, setPatternsOpen] = useState(false);
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 999px)").matches) setNavigationOpen(false);
+  }, []);
+
+  function openHistory(tab: "historial" | "estadisticas" | "zonas") {
+    setHistoryTab(tab);
+    setHistoryOpen(true);
+  }
   const [deskPanel, setDeskPanel] = useState<"priority" | "reports" | "vehicles" | "users">("priority");
   const [operationLoading, setOperationLoading] = useState(false);
   const [timeline, setTimeline] = useState<Array<{ id: number | string; actorName: string; action: string; details: string | null; createdAt: string }>>([]);
@@ -312,6 +322,7 @@ const [aiError, setAiError] = useState<string | null>(null);
   const reportRequest = useRef<Promise<void> | null>(null);
   const mutationRevision = useRef(0);
   const [connectionFailed, setConnectionFailed] = useState(false);
+  const [syncIssue, setSyncIssue] = useState("");
   const connection = connectionStatus(lastUpdated?.getTime() ?? null, connectionFailed, now.getTime());
   const selectedRequest = useRef(0);
   const selectedIdRef = useRef<number | null>(null);
@@ -332,7 +343,7 @@ const [aiError, setAiError] = useState<string | null>(null);
           throw new Error("Sesión vencida");
         }
         const data = await response.json();
-        if (!response.ok || !data.success || !Array.isArray(data.reports)) throw new Error("Respuesta de monitoreo inválida");
+        if (!response.ok || !data.success || !Array.isArray(data.reports)) throw new Error(response.ok ? "Respuesta de monitoreo inválida" : `Servicio de reportes: HTTP ${response.status}`);
         if (revision !== mutationRevision.current) return;
         const incoming: Report[] = data.reports;
         const { next } = reconcileAlerts(incoming, previous, []);
@@ -344,8 +355,10 @@ const [aiError, setAiError] = useState<string | null>(null);
         setSelectedReport(current => current ? incoming.find(r => r.id === current.id) ?? null : null);
         setLastUpdated(new Date());
         setConnectionFailed(false);
+        setSyncIssue("");
       } catch (error) {
         setConnectionFailed(true);
+        setSyncIssue(error instanceof Error && /^Servicio de reportes: HTTP \d+$/.test(error.message) ? error.message : "No se pudo actualizar la información.");
         console.error("Error cargando reportes:", error);
       } finally {
         setLoading(false);
@@ -505,7 +518,7 @@ const [aiError, setAiError] = useState<string | null>(null);
         if (!response.ok || !data.success) throw new Error("Sesión no disponible");
         if (!stopped) setCurrentUser(data.user);
       } catch {
-        if (!stopped) { setConnectionFailed(true); timer = window.setTimeout(identify, 5000); }
+        if (!stopped) { setConnectionFailed(true); setSyncIssue("No se pudo comprobar la sesión del operador."); timer = window.setTimeout(identify, 5000); }
       }
     };
     void identify();
@@ -899,6 +912,8 @@ const [aiError, setAiError] = useState<string | null>(null);
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       {!isInstitutional && <PersonPatternAlerts
+  open={patternsOpen}
+  onClose={() => setPatternsOpen(false)}
   onOpenReport={(reportId) => {
     const report = reports.find(
       (item) => item.id === reportId
@@ -952,10 +967,13 @@ const [aiError, setAiError] = useState<string | null>(null);
         </div>
       )}
 
-      <div className="monitor-desk mx-auto w-full max-w-[1920px]">
+      <div className="monitor-desk monitor-desk-redesigned mx-auto w-full max-w-[1920px]">
         <header className="monitor-header rounded-2xl border border-slate-800 bg-slate-900/75">
           <div className="monitor-header-top">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <button type="button" className="monitor-menu-toggle" aria-expanded={navigationOpen} aria-controls="monitor-navigation" aria-label={navigationOpen ? "Ocultar menú" : "Mostrar menú"} title={navigationOpen ? "Ocultar menú" : "Mostrar menú"} onClick={() => setNavigationOpen(value => !value)}>
+              <svg aria-hidden="true" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round"/></svg>
+            </button>
             <Image src={brandIcon("monitor", 192)} width={40} height={40} alt="" className="shrink-0 rounded-xl border border-cyan-400/30" />
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-cyan-300">
@@ -975,13 +993,6 @@ const [aiError, setAiError] = useState<string | null>(null);
                      }
                      />
             <button
-              onClick={() => setOperationalView((value) => !value)}
-              className={`rounded-2xl border px-4 py-3 text-sm font-black transition ${operationalView ? "border-cyan-300 bg-cyan-600 text-white shadow-lg shadow-cyan-950/40" : "border-cyan-500/40 bg-cyan-950/30 text-cyan-100 hover:bg-cyan-900/50"}`}
-              title="Amplía el mapa manteniendo los paneles de operación disponibles"
-            >
-              {operationalView ? "🖥️ Vista ampliada" : "🖥️ Ampliar mapa"}
-            </button>
-            <button
               onClick={() => setEmergencyMode((value) => !value)}
               className={`rounded-2xl border px-4 py-3 text-sm font-black transition ${emergencyMode ? "border-red-300 bg-red-600 text-white shadow-lg shadow-red-950/40 animate-pulse" : "border-red-500/40 bg-red-950/30 text-red-200 hover:bg-red-900/50"}`}
               title="Oculta temporalmente lo no urgente para concentrar la operación"
@@ -996,6 +1007,10 @@ const [aiError, setAiError] = useState<string | null>(null);
                 {now.toLocaleDateString("es-AR", { weekday: "short", day: "2-digit", month: "short" })}
               </p>
             </div>
+            <div className="monitor-sync" title={syncIssue || "Actualización automática: 3 segundos"}>
+              <span role="status" className={connection === "online" ? "text-emerald-400 font-semibold" : "text-amber-300 font-bold"}>{connection === "online" ? "● EN LÍNEA" : connection === "connecting" ? "● CONECTANDO" : "⚠ SIN SINCRONIZACIÓN"}</span>
+              <span className="text-slate-400">{lastUpdated ? "Última: " + lastUpdated.toLocaleTimeString("es-AR") : "Sin datos confirmados"}</span>
+            </div>
             <button
               onClick={() => void loadReports()}
               className="rounded-2xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm font-semibold hover:bg-slate-700"
@@ -1005,57 +1020,49 @@ const [aiError, setAiError] = useState<string | null>(null);
             </button>
             </div>
           </div>
-          <nav aria-label="Herramientas del centro" className="monitor-tools">
-            <a
-              href="/admin/mapa-grande"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-2xl border border-blue-500/40 bg-blue-950/40 px-4 py-3 text-sm font-semibold text-blue-100 hover:bg-blue-900/50"
-              title="Abrir el mapa operativo en otra ventana"
-            >
-              🖥️ Mapa grande
-            </a>
-            {!isInstitutional && <OperationalNetworkPanel />}
-            {!isInstitutional && <OperationalAccessPanel />}
-            {!isInstitutional && (
-              <a
-                href="/admin/seguimientos"
-                className="rounded-2xl border border-cyan-500/40 bg-cyan-950/30 px-4 py-3 text-sm font-semibold text-cyan-100 hover:bg-cyan-900/50"
-              >
-                🎯 Seguimientos
-              </a>
-            )}
-            {!isInstitutional && <a href="/admin/buscados" className="rounded-2xl border border-teal-500/40 bg-teal-950/30 px-4 py-3 text-sm font-semibold text-teal-100">🔎 Buscados {communityTipCount > 0 && <span className="ml-1 rounded-full bg-teal-500 px-2 py-0.5 text-xs font-black text-slate-950" title="Aportes sin revisar">{communityTipCount}</span>}</a>}
-            {!isInstitutional && <a href="/admin/mascotas" className="rounded-2xl border border-teal-500/40 bg-teal-950/30 px-4 py-3 text-sm font-semibold text-teal-100 hover:bg-teal-900/50">🐾 Mascotas {petMatchCount > 0 && <span className="ml-1 rounded-full bg-teal-500 px-2 py-0.5 text-xs font-black text-slate-950" title="Coincidencias pendientes">{petMatchCount}</span>}</a>}
-            {!isInstitutional && (
-              <a
-                href="/admin/coincidencias"
-                className="rounded-2xl border border-amber-500/40 bg-amber-950/25 px-4 py-3 text-sm font-semibold text-amber-100 hover:bg-amber-900/40"
-              >
-                ⚠️ Coincidencias {nationalMatchCount > 0 && <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-black text-slate-950">{nationalMatchCount}</span>}
-              </a>
-            )}
-            {currentUser?.role === "ADMIN" && <a href="/admin/cuentas-ciudadanas" className="rounded-2xl border border-cyan-700 bg-cyan-950/40 px-4 py-3 text-sm font-semibold text-cyan-100">👤 Ciudadanos</a>}
-            {currentUser?.role === "ADMIN" && <a href="/admin/centros" className="rounded-2xl border border-cyan-700 bg-cyan-950/40 px-4 py-3 text-sm font-semibold text-cyan-100">🏢 Centros</a>}
-            {currentUser?.role === "ADMIN" && (
-              <a
-                href="/admin/usuarios"
-                className="rounded-2xl border border-slate-600 bg-slate-800 px-4 py-3 text-sm font-semibold hover:bg-slate-700"
-              >
-                👥 Usuarios
-              </a>
-            )}
-            <button
-              onClick={handleLogout}
-              className="rounded-2xl bg-red-600 px-4 py-3 text-sm font-semibold hover:bg-red-500"
-            >
-              Salir
-            </button>
-          </nav>
         </header>
+        <div className={`monitor-layout ${navigationOpen ? "monitor-layout-menu" : ""}`}>
+          <nav id="monitor-navigation" aria-label="Herramientas del centro" className="monitor-navigation" hidden={!navigationOpen}>
+            <div className="monitor-navigation-content">
+              <div className="monitor-menu-group">
+                <h2>Operación</h2>
+                <button type="button" aria-current="page" onClick={() => { setDeskPanel("priority"); mapSectionRef.current?.scrollIntoView({block:"nearest"}); }}>▣ Panel principal</button>
+                <a href="/admin/mapa-grande" target="_blank" rel="noopener noreferrer" title="Abrir el mapa operativo en otra ventana">↗ Mapa grande</a>
+                {!isInstitutional && <OperationalNetworkPanel />}
+                {!isInstitutional && <OperationalAccessPanel />}
+                {!isInstitutional && <a href="/admin/seguimientos">◎ Seguimientos</a>}
+                {!isInstitutional && <a href="/admin/buscados">⌕ Buscados {communityTipCount > 0 && <span className="monitor-menu-count" title="Aportes sin revisar">{communityTipCount}</span>}</a>}
+                {!isInstitutional && <a href="/admin/mascotas">🐾 Mascotas {petMatchCount > 0 && <span className="monitor-menu-count" title="Coincidencias pendientes">{petMatchCount}</span>}</a>}
+              </div>
+              <div className="monitor-menu-group">
+                <h2>Análisis</h2>
+                <button type="button" onClick={() => openHistory("estadisticas")}>▥ Estadísticas</button>
+                <button type="button" onClick={() => openHistory("historial")}>◷ Historial</button>
+                <button type="button" onClick={() => openHistory("zonas")}>◉ Zonas calientes</button>
+                {!isInstitutional && <button type="button" onClick={() => setPatternsOpen(true)}>◎ Perímetros preventivos</button>}
+                {!isInstitutional && <a href="/admin/coincidencias">◇ Coincidencias {nationalMatchCount > 0 && <span className="monitor-menu-count monitor-menu-alert" title="Avisos sin leer">{nationalMatchCount}</span>}</a>}
+              </div>
+              {currentUser?.role === "ADMIN" && <div className="monitor-menu-group">
+                <h2>Administración</h2>
+                <a href="/admin/cuentas-ciudadanas">♙ Ciudadanos</a>
+                <a href="/admin/centros">▦ Centros</a>
+                <a href="/admin/usuarios">♟ Usuarios del centro</a>
+                <button type="button" onClick={() => setDeskPanel("users")}>▥ Instalaciones app</button>
+              </div>}
+            </div>
+            <div className="monitor-navigation-footer">
+              {currentUser && <p className="truncate" title={currentUser.name}>{currentUser.name}</p>}
+              <button type="button" onClick={handleLogout}>↪ Cerrar sesión</button>
+            </div>
+          </nav>
+          <div className="monitor-content">
           {!isInstitutional && nationalMatchCount > 0 && <a href="/admin/coincidencias?avisos=1" role="status" className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-500 bg-violet-950/70 px-3 py-2 text-sm font-black text-violet-100"><span>⚠ {nationalMatchCount} aviso(s) de coincidencia sin leer {nationalCrossCount>0 ? "· "+nationalCrossCount+" interjurisdiccionales" : ""}</span><span>Ver coincidencias →</span></a>}
 
 
+        {connection !== "online" && <div className="monitor-connection-notice" role="status">
+          {connection === "connecting" ? "Cargando los reportes del centro…" : (lastUpdated ? "Sin actualización reciente. Se muestran los últimos datos recibidos." : "No hay datos de monitoreo confirmados. Verificá la conexión antes de operar.")}
+          {connection === "offline" && syncIssue && <span> {syncIssue}</span>}
+        </div>}
         <section aria-label="Resumen operativo" className="monitor-summary">
           <div className="monitor-metric border-red-500/40 bg-red-950/35 text-red-200" title="Críticas sin cerrar, sin límite de antigüedad">
             <span>🔴 Críticas</span><strong>{totals.critical}</strong>
@@ -1070,12 +1077,14 @@ const [aiError, setAiError] = useState<string | null>(null);
           {currentUser?.role === "ADMIN" && totals.unassignedJurisdiction > 0 && (
             <button onClick={() => { resetDeskReportFilters(); setOnlyUnassignedJurisdiction(!onlyUnassignedJurisdiction); showDeskReports(); }} aria-pressed={onlyUnassignedJurisdiction} className={`monitor-metric border-amber-500/40 text-amber-100 ${onlyUnassignedJurisdiction ? "bg-amber-800" : "bg-amber-950/35 hover:bg-amber-950/60"}`} title={`${totals.activeUnassigned} en atención inmediata; incluye histórico`}><span>⚠ Sin jurisdicción</span><strong>{totals.unassignedJurisdiction}</strong></button>
           )}
-          <div className="monitor-sync" title="Actualización automática: 3 segundos"><span role="status" className={connection === "online" ? "text-emerald-400 font-semibold" : "text-amber-300 font-bold"}>{connection === "online" ? "● EN LÍNEA" : connection === "connecting" ? "● CONECTANDO" : "⚠ SIN SINCRONIZACIÓN"}</span><span className="text-slate-400">{lastUpdated ? lastUpdated.toLocaleTimeString("es-AR") : "—"}</span></div>
+
         </section>
         <div className={`monitor-workspace ${operationalView ? "monitor-workspace-expanded" : ""}`}>
           <div ref={mapSectionRef} className="monitor-map min-w-0 rounded-2xl border border-slate-800 bg-slate-900/60">
             <div className="monitor-map-heading flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-black">🗺️ Mapa operativo</h2>
+              <div className="monitor-map-actions">
+              <button type="button" aria-pressed={operationalView} onClick={() => setOperationalView(value => !value)} title="Amplía el mapa manteniendo el panel operativo visible" className="monitor-map-expand">{operationalView ? "Restaurar mapa" : "Ampliar mapa"}</button>
               <select
                 aria-label="Período visible en el mapa"
                 value={mapPeriod}
@@ -1089,6 +1098,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                 <option value="24h">Últimas 24 horas</option>
                 <option value="week">Últimos 7 días</option>
               </select>
+              </div>
             </div>
 
             <MapaAlertas
@@ -1099,7 +1109,6 @@ const [aiError, setAiError] = useState<string | null>(null);
               compactControls
               focusTarget={mapFocusTarget}
               monitorZones={currentUser?.zones ?? []}
-              onOpenHistory={() => { setHistoryOpen(true); setHistoryTab("historial"); }}
               privacyMode={isInstitutional}
             />
           </div>
@@ -1126,8 +1135,8 @@ const [aiError, setAiError] = useState<string | null>(null);
               {olderVerified.length > 0 && <button onClick={()=>{resetDeskReportFilters();setDeskFocus("older");showDeskReports();}} className="mb-2 w-full rounded-lg border border-slate-700 p-2 text-left text-xs text-slate-300">Verificadas anteriores (más de 24 h): {olderVerified.length} →</button>}
               <div className="space-y-2">
                 {attentionReports.length === 0 && (
-                  <div className="rounded-2xl border border-emerald-500/20 bg-emerald-950/20 p-4 text-sm text-emerald-300">
-                    ✓ No hay alertas de atención inmediata.
+                  <div className={`rounded-2xl border p-4 text-sm ${connection === "online" ? "border-emerald-500/20 bg-emerald-950/20 text-emerald-300" : "border-amber-700 bg-amber-950/20 text-amber-200"}`}>
+                    {connection === "online" ? "✓ No hay alertas de atención inmediata." : "No se puede confirmar el estado actual de las alertas."}
                   </div>
                 )}
 
@@ -1486,6 +1495,8 @@ const [aiError, setAiError] = useState<string | null>(null);
 
             )}
           </aside>
+        </div>
+          </div>
         </div>
 
         {historyOpen && (
