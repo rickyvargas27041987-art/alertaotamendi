@@ -10,6 +10,7 @@ model Report {
   id          Int      @id @default(autoincrement())
   category    String
   description String
+  reviewOnly  Boolean  @default(false)
   status      String   @default("pendiente")
   latitude    Float?
   longitude   Float?
@@ -47,6 +48,7 @@ model Report {
   // índices únicos parciales directamente.
   operationalIncidents OperationalIncident[] @relation("IncidentSourceReport")
   petReport PetReport?
+  citizenOwner CitizenReportOwner?
 
   @@index([assignedToId])
   @@index([status, createdAt])
@@ -1044,6 +1046,7 @@ model CommunitySearchTip {
   phone String?
   reviewed Boolean @default(false)
   createdAt DateTime @default(now())
+  citizenOwner CitizenTipOwner?
 
   @@index([searchId, reviewed, createdAt])
 }
@@ -1077,4 +1080,53 @@ model ReportMediaCleanup {
   createdAt DateTime @default(now())
   completedAt DateTime?
   @@index([reportId, status])
+}
+
+// Cuentas civiles: independientes de usuarios y licencias de monitoreo.
+model CitizenAccessConfig {
+  id Int @id @default(1)
+  mode String @default("OFF")
+  updatedAt DateTime @updatedAt
+}
+
+model CitizenAccount {
+  id String @id @default(uuid()) @db.Uuid
+  authUserId String @unique @db.Uuid
+  email String @unique
+  active Boolean @default(true)
+  verifiedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  lastLoginAt DateTime?
+  suspendedAt DateTime?
+  sessions CitizenSession[]
+  reports CitizenReportOwner[]
+  tips CitizenTipOwner[]
+}
+
+model CitizenSession {
+  tokenHash String @id
+  citizenId String @db.Uuid
+  citizen CitizenAccount @relation(fields: [citizenId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@index([citizenId])
+  @@index([expiresAt])
+}
+
+model CitizenReportOwner {
+  reportId Int @id
+  report Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  citizenId String? @db.Uuid
+  citizen CitizenAccount? @relation(fields: [citizenId], references: [id], onDelete: Restrict)
+  installationKey String?
+  @@index([citizenId])
+  @@index([installationKey])
+}
+
+model CitizenTipOwner {
+  tipId Int @id
+  tip CommunitySearchTip @relation(fields: [tipId], references: [id], onDelete: Cascade)
+  citizenId String @db.Uuid
+  citizen CitizenAccount @relation(fields: [citizenId], references: [id], onDelete: Restrict)
+  @@index([citizenId])
 }

@@ -19,6 +19,7 @@ export async function GET() {
   const zones = configZones(session.config);
   const reports = await prisma.report.findMany({
     where: {
+      reviewOnly: false,
       AND: [
         jurisdictionWhere(zones),
         { category: { in: categoriesForService(session.serviceType as ServiceType) } },
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: "Operación inválida." }, { status: 400 });
   }
   const report = await prisma.report.findFirst({
-    where: { id: reportId, AND: [jurisdictionWhere(configZones(session.config))] },
+    where: { id: reportId, reviewOnly: false, AND: [jurisdictionWhere(configZones(session.config))] },
     select: { id: true },
   });
   if (!report) return NextResponse.json({ success: false, error: "Alerta fuera de la jurisdicción autorizada." }, { status: 403 });

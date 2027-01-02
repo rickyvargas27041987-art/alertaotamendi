@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   try {
     const [reports, patterns] = await Promise.all([
       prisma.report.findMany({
-        where: { category: { in: PUBLIC_REPORT_CATEGORIES }, status: { in: ACTIVE_STATUSES }, createdAt: time, latitude, longitude: longitude ?? { not: null } },
+        where: { reviewOnly: false, category: { in: PUBLIC_REPORT_CATEGORIES }, status: { in: ACTIVE_STATUSES }, createdAt: time, latitude, longitude: longitude ?? { not: null } },
         select: { id: true, category: true, status: true, createdAt: true, latitude: true, longitude: true },
         orderBy: { createdAt: "desc" }, take: 501,
       }),

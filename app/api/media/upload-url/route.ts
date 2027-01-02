@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { consumeRateLimit } from "@/lib/rateLimit";
 
+import { citizenAccess, citizenDenied } from "@/lib/citizenAuth";
+import { getMonitorActor } from "@/lib/monitorAuth";
+
 const LIMITS: Record<string, { maxBytes: number; mime: RegExp }> = {
   fotos: { maxBytes: 10 * 1024 * 1024, mime: /^image\/(jpeg|png|webp|heic|heif)$/i },
   videos: { maxBytes: 50 * 1024 * 1024, mime: /^video\/(mp4|webm|quicktime|3gpp)$/i },
@@ -15,6 +18,10 @@ function safeExtension(name: string) {
 
 export async function POST(request: Request) {
   try {
+    if (!await getMonitorActor()) {
+      const access = await citizenAccess();
+      if (!access.decision.allowed) return citizenDenied(access);
+    }
     if (!(await consumeRateLimit(request, "media-upload", 20, 15 * 60))) {
       return NextResponse.json({ success: false, error: "Demasiadas subidas. Esperá unos minutos." }, { status: 429 });
     }

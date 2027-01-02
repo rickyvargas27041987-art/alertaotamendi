@@ -1,6 +1,8 @@
 import { after, NextResponse } from "next/server";
 import { getMonitorActor } from "@/lib/monitorAuth";
 import { syncWeatherAlerts } from "@/lib/weatherAlerts";
+import { pruneCitizenSessions } from "@/lib/citizenAuth";
+import { pruneReportQuota } from "@/lib/citizenReportQuotaServer";
 import { processTrackingQueue } from "@/lib/trackingMatcher";
 
 export const dynamic = "force-dynamic";
@@ -73,6 +75,8 @@ async function runSync(
     }
 
     after(async()=>{try{await processTrackingQueue();}catch{console.error("[TRACKING] Cola temporalmente no disponible.");}});
+    after(async () => { try { await pruneReportQuota(); } catch { console.error("[QUOTA] Limpieza temporalmente no disponible."); } });
+    after(async () => { try { await pruneCitizenSessions(); } catch { console.error("[CUENTA] Limpieza temporalmente no disponible."); } });
     const result =
       await syncWeatherAlerts();
 

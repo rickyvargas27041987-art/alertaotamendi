@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 type ReportLike = {
   id: number;
   category: string;
+  reviewOnly?: boolean;
   description: string;
   status: string;
   latitude: number | null;
@@ -80,7 +81,7 @@ function eventForStatus(status: string) {
 export async function syncOperationalIncidentFromReport(
   report: ReportLike
 ) {
-  if (report.category === "Mascotas perdidas") return null;
+  if (report.reviewOnly || report.category === "Mascotas perdidas") return null;
   if (
     !report.province ||
     !report.district

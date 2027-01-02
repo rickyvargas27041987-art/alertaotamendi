@@ -15,6 +15,12 @@ import { consumeRateLimit } from "@/lib/rateLimit";
 import { evaluateTrackingMatches } from "@/lib/trackingMatcher";
 import { syncOperationalIncidentFromReport } from "@/lib/operationalIncidentBridge";
 
+import { reportIdentity, quotaResponse, previewReportQuota, lockReportQuota } from "@/lib/citizenReportQuotaServer";
+
+import { citizenAccess, citizenDenied, lockCitizenWrite } from "@/lib/citizenAuth";
+import { newGuestHistoryKey } from "@/lib/citizenHistoryOwner.mjs";
+import { citizenQuotaKey } from "@/lib/citizenAccountPolicy.mjs";
+
 export const maxDuration = 60;
 
 /* =========================================================
@@ -589,7 +595,7 @@ async function evaluateSuspiciousPattern(report: {
   const since = new Date(report.createdAt.getTime() - PREVENTIVE_WINDOW_MINUTES * 60 * 1000);
   const candidates = await prisma.report.findMany({
     where: {
-      id: { not: report.id }, category: report.category,
+      id: { not: report.id }, category: report.category, reviewOnly: false,
       createdAt: { gte: since, lte: report.createdAt },
       latitude: { not: null }, longitude: { not: null },
     },
@@ -691,6 +697,15 @@ export async function GET(request: Request) {
     /*
      * ADMINISTRADOR
      */
+    const params = new URL(request.url).searchParams;
+    if (params.get("quota") === "1") {
+      const identity = reportIdentity(request, request.headers.get("x-otam-installation"));
+      const category = params.get("category") || "";
+      const access = await citizenAccess();
+      if (!access.decision.allowed) return citizenDenied(access);
+      const quota = await previewReportQuota(citizenQuotaKey(access.account?.id, identity.id), category);
+      return quotaResponse({ success: true, ...quota }, { status: 200 }, identity);
+    }
     const monitor = new URL(request.url).searchParams.get("monitor") === "1";
     const actor = await getMonitorActor(monitor);
     if (!actor && monitor) {
@@ -730,6 +745,7 @@ export async function GET(request: Request) {
           district: report.district,
           locality: report.locality,
           aiPriority: report.aiPriority,
+          reviewOnly: report.reviewOnly,
           aiCategory: report.aiCategory,
           institutionalView: true,
         }));
@@ -759,6 +775,7 @@ export async function GET(request: Request) {
             createdAt: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000) },
             category: { not: PET_CATEGORY },
             status: { notIn: ["resuelta", "descartada"] },
+            reviewOnly: false,
           },
           orderBy: {
             createdAt: "desc",
@@ -835,6 +852,8 @@ export async function POST(
         { status: 429, headers: { "Retry-After": "600" } }
       );
     }
+    const initialAccess = await citizenAccess();
+    if (!initialAccess.decision.allowed) return citizenDenied(initialAccess);
     const body =
       await request.json();
 
@@ -993,13 +1012,20 @@ export async function POST(
     // A retired signed-upload path can never be reused by a new report.
     // Acquire short per-object locks only for attachments, never during storage I/O.
     const mediaPaths = [...new Set([imageUrl,videoUrl,audioUrl].map(url=>ownedMediaPath(url,process.env.NEXT_PUBLIC_SUPABASE_URL)).filter((path):path is string=>Boolean(path)))].sort();
-    const newReport = await prisma.$transaction(async tx => {
+    const identity = reportIdentity(request, body.installationId);
+    const result = await prisma.$transaction(async tx => {
       for (const path of mediaPaths) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${path}, 0))`;
-      if (mediaPaths.length && await tx.reportMediaCleanup.count({where:{path:{in:mediaPaths}}})) return null;
-      return tx.report.create(
+      if (mediaPaths.length && await tx.reportMediaCleanup.count({where:{path:{in:mediaPaths}}})) return { kind: "media" } as const;
+      const access = await lockCitizenWrite(tx);
+      if (!access.decision.allowed) return { kind: "access", access } as const;
+      if (initialAccess.account && initialAccess.account.id !== access.account?.id) return { kind: "sessionChanged" } as const;
+      const quota = await lockReportQuota(tx, citizenQuotaKey(access.account?.id, identity.id), category);
+      if (!quota.allowed) return { kind: "quota", message: quota.message } as const;
+      const report = await tx.report.create(
         {
           data: {
             category,
+            reviewOnly: quota.reviewOnly,
             description: isPet ? (body.petKind === "lost" ? "[Perdida] " : "[Encontrada] ") + description : description,
             ...(isPet ? { petReport: { create: { kind: body.petKind, phone: phone! } } } : {}),
 
@@ -1018,9 +1044,19 @@ export async function POST(
           },
         }
       );
+      await tx.citizenReportOwner.create({ data: {
+        reportId: report.id,
+        citizenId: access.account?.id ?? null,
+        installationKey: access.account ? null : newGuestHistoryKey(body.installationId, process.env.RATE_LIMIT_SECRET || process.env.ADMIN_SESSION_SECRET),
+      } });
+      return { kind: "report", report } as const;
     });
-    if (!newReport) return NextResponse.json({success:false,message:"Un archivo ya fue retirado. Volvé a adjuntarlo antes de enviar."},{status:400});
+    if (result.kind === "sessionChanged") return NextResponse.json({ success:false, message:"Tu sesión cambió. Volvé a ingresar antes de enviar." }, {status:409});
+    if (result.kind === "access") return citizenDenied(result.access);
+    if (result.kind === "quota") return quotaResponse({ success: false, message: result.message }, { status: 429 }, identity);
+    if (result.kind === "media") return NextResponse.json({success:false,message:"Un archivo ya fue retirado. Volvé a adjuntarlo antes de enviar."},{status:400});
 
+    const newReport = result.report;
     console.log(
       `[REPORT] Nueva alerta #${newReport.id} · ${newReport.category}`
     );
@@ -1045,6 +1081,7 @@ export async function POST(
         });
         const enrichedReport = await prisma.report.findUniqueOrThrow({ where: { id: newReport.id } });
 
+        if (enrichedReport.reviewOnly) return; // Solo revisión del centro.
         if (isPet) { await evaluatePetMatches(newReport.id); return; }
         const tasks: Promise<unknown>[] = [];
         tasks.push(
@@ -1083,12 +1120,11 @@ export async function POST(
       }
     });
 
-    return NextResponse.json(
+    return quotaResponse(
       {
         success: true,
-
-        message:
-          "Alerta recibida correctamente.",
+        reviewOnly: newReport.reviewOnly,
+        message: newReport.reviewOnly ? "Urgencia recibida para revisión del centro, sin avisos automáticos." : "Alerta recibida correctamente.",
 
         report: {
           id:
@@ -1104,9 +1140,7 @@ export async function POST(
             newReport.createdAt,
         },
       },
-      {
-        status: 201,
-      }
+      { status: 201 }, identity
     );
   } catch (error) {
     console.error(

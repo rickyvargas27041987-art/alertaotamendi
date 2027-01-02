@@ -83,8 +83,17 @@ export default function PoliticaPrivacidad() {
         calcular instalaciones y actividad general. Este identificador no
         contiene nombre, documento, teléfono ni correo electrónico. Si se
         reinstala la aplicación o se borran sus datos, puede generarse uno nuevo.
+        Para prevenir abusos, el servidor emplea un identificador derivado y
+        una cookie firmada de seguridad, registra cantidades de reportes por
+        día y mes, y aplica límites de frecuencia. En versiones anteriores sin
+        identificador también puede utilizarse una clave derivada de la dirección
+        de red. Los contadores de cupo vencen a los 62 días y se depuran en las
+        tareas periódicas del sistema. Las urgencias fuera del cupo se reservan
+        para revisión del centro y no generan avisos automáticos.
       </p>
 
+      <h2>Cuenta ciudadana verificada</h2>
+      <p>Al habilitarse el registro, la persona puede verificar su correo mediante un código enviado por Supabase Auth y el proveedor de correo configurado. El correo, el estado de la cuenta y los identificadores de sesión se reservan a los sistemas autorizados; el correo no se publica ni se muestra a otros vecinos. Los reportes y aportes nuevos realizados con la cuenta se vinculan a ella para consultar su historial, aplicar límites y prevenir abusos. El administrador nacional puede revisar y suspender cuentas; las sesiones de una cuenta suspendida se invalidan. Los reportes anteriores sin titular verificado conservan únicamente su historial local de estado.</p>
       <h2>Centro de Monitoreo y organismos de respuesta</h2>
 
       <p>

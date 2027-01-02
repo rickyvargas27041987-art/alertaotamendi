@@ -375,6 +375,7 @@ export async function POST(
 
         select: {
           id: true,
+          reviewOnly: true,
           category: true,
           description: true,
           latitude: true,
@@ -400,6 +401,7 @@ export async function POST(
       );
     }
 
+    if (report.reviewOnly && isInternalRequest) return NextResponse.json({ success: false, error: "Requiere revisión humana." }, { status: 409 });
     if (!isInternalRequest && actor && !canOperateReport(actor, report)) {
       return NextResponse.json({ success: false, error: "No tenés autorización para analizar reportes fuera de tu jurisdicción." }, { status: 403 });
     }
@@ -452,6 +454,7 @@ export async function POST(
               not: report.id,
             },
             category: { not: "Mascotas perdidas" },
+            reviewOnly: false,
 
             createdAt: {
               gte: startTime,

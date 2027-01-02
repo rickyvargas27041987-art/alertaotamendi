@@ -31,6 +31,7 @@ type Report = {
   videoUrl: string | null;
   audioUrl: string | null;
   mediaCleanupPending?: boolean;
+  reviewOnly?: boolean;
   createdAt: string;
   updatedAt?: string;
   acknowledgedAt?: string | null;
@@ -1053,6 +1054,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                 ⚠️ Coincidencias {nationalMatchCount > 0 && <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-black text-slate-950">{nationalMatchCount}</span>}
               </a>
             )}
+            {currentUser?.role === "ADMIN" && <a href="/admin/cuentas-ciudadanas" className="rounded-2xl border border-cyan-700 bg-cyan-950/40 px-4 py-3 text-sm font-semibold text-cyan-100">👤 Ciudadanos</a>}
             {currentUser?.role === "ADMIN" && <a href="/admin/centros" className="rounded-2xl border border-cyan-700 bg-cyan-950/40 px-4 py-3 text-sm font-semibold text-cyan-100">🏢 Centros</a>}
             {currentUser?.role === "ADMIN" && (
               <a
@@ -1168,6 +1170,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                       </span>
                     </div>
 
+                    {report.reviewOnly && <p className="mt-1 text-xs font-bold text-amber-300">⚠ Límite superado · revisión manual</p>}
                     <p className="mt-1 line-clamp-2 text-xs leading-4 text-slate-400">
                       {report.description || "Información general disponible en la vista institucional."}
                     </p>
@@ -1437,6 +1440,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                         )}
                       </div>
                       <h3 className="mt-1 text-sm font-bold">{categoryEmoji(report.category)} {displayCategory(report.category)}</h3>
+                      {report.reviewOnly && <p className="mt-1 text-xs font-bold text-amber-300">⚠ Límite superado · revisión manual</p>}
                       <p className={`mt-1 text-xs text-slate-300 ${isInstitutional ? "" : "line-clamp-2"}`}>{report.description || "Detalle protegido · vista institucional"}</p>
                       <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-slate-500">
                         <span>{formatDate(report.createdAt)}</span>
@@ -1550,6 +1554,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                         <div className="flex flex-wrap items-center gap-2"><span className="rounded-lg bg-slate-800 px-2 py-1 text-xs font-black">#{report.id}</span><span className="font-bold">{categoryEmoji(report.category)} {displayCategory(report.category)}</span><span className={`rounded-full border px-2 py-1 text-[11px] font-bold ${statusClass(report.status)}`}>{statusLabel(report.status)}</span></div>
                         <span className="text-xs text-slate-500">{formatDate(report.createdAt)}</span>
                       </div>
+                      {report.reviewOnly && <p className="mt-1 text-xs font-bold text-amber-300">⚠ Límite superado · revisión manual</p>}
                       <p className="mt-2 line-clamp-2 text-sm text-slate-300">{report.description || "Detalle protegido · vista institucional"}</p>
                       <p className="mt-1 text-xs text-slate-500">📍 {[report.locality, report.district, report.province].filter(Boolean).join(" · ") || "Ubicación sin nombre"}</p>
                     </button>
@@ -1599,6 +1604,7 @@ const [aiError, setAiError] = useState<string | null>(null);
 
               <div className={`ops-report-body ${isInstitutional ? "ops-report-readonly" : ""}`}>
                 <div className="ops-report-column">
+                {selectedReport.reviewOnly && <div className="rounded-xl border border-amber-500/50 bg-amber-950/30 p-3 text-sm text-amber-100"><b>⚠ Límite superado · revisión manual</b><p className="mt-1">Urgencia recibida fuera del cupo. No se difundió a vecinos ni se remitió automáticamente a organismos. Verificá el aviso y coordiná la respuesta si corresponde.</p></div>}
                 {isInstitutional && <div className="rounded-2xl border border-sky-700/50 bg-sky-950/30 p-4 text-sm leading-6 text-sky-100">🏛️ Vista institucional: los puntos del mapa son aproximados y los datos sensibles permanecen protegidos.</div>}
                 <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
                   <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Descripción</p>
@@ -1702,7 +1708,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                   </div>
                 </div>}
 
-                {!isInstitutional && selectedReport.category !== "Mascotas perdidas" && (
+                {!isInstitutional && !selectedReport.reviewOnly && selectedReport.category !== "Mascotas perdidas" && (
                   <div className="rounded-2xl border border-emerald-500/25 bg-emerald-950/15 p-4">
                     <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">📡 Derivación operativa automática</p>
                     <p className="mt-1 text-xs leading-5 text-slate-400">Los accesos operativos activos de esta jurisdicción reciben el incidente según su tipo de servicio.</p>

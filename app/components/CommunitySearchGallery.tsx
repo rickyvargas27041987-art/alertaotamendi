@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Search = { id: string; category: string; title: string; description: string; locality: string | null; district: string; publishedAt: string; expiresAt: string };
-export default function CommunitySearchGallery({ latitude, longitude, detailId, onOpen, onClose }: { latitude: number | null; longitude: number | null; detailId: string | null; onOpen: (id: string) => void; onClose: () => void }) {
+export default function CommunitySearchGallery({ latitude, longitude, detailId, onOpen, onClose, accountRequired }: { accountRequired?: boolean; latitude: number | null; longitude: number | null; detailId: string | null; onOpen: (id: string) => void; onClose: () => void }) {
   const [items, setItems] = useState<Search[]>([]);
   const [zone, setZone] = useState("");
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
@@ -125,7 +125,7 @@ export default function CommunitySearchGallery({ latitude, longitude, detailId, 
         <img src={"/api/buscados/foto/"+selected.id} alt={selected.title} className="max-h-[35dvh] w-full rounded-xl bg-black object-contain"/>
         <p className="break-words text-sm">{selected.description}</p><p className="text-xs text-slate-400">{selected.locality || selected.district} · Aviso del {new Date(selected.publishedAt).toLocaleDateString("es-AR")}</p>
         <div className="rounded-xl border border-teal-800 bg-teal-950/30 p-3 space-y-2"><h4 className="font-black">¿Tenés información?</h4>
-        {sent ? <p role="status" className="text-sm text-teal-200">✓ Dato enviado al Centro de Monitoreo. ¡Gracias por colaborar!</p> : <>
+        {accountRequired ? <a href="/cuenta" className="block rounded-xl bg-sky-900 p-3 text-center font-bold">Ingresar con correo para colaborar</a> : sent ? <p role="status" className="text-sm text-teal-200">✓ Dato enviado al Centro de Monitoreo. ¡Gracias por colaborar!</p> : <>
           <p className="text-xs text-slate-300">Contá qué viste, dónde y cuándo. El centro revisará tu mensaje. No se publicará.</p>
           <label className="block text-xs">Información<textarea value={tip} onChange={e=>setTip(e.target.value)} maxLength={1000} rows={3} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-base"/></label>
           <label className="block text-xs">Teléfono de contacto (opcional y privado)<input type="tel" value={phone} onChange={e=>setPhone(e.target.value)} maxLength={40} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-base"/></label>

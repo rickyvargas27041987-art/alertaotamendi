@@ -5,6 +5,7 @@ import { supabase } from "../lib/supabase";
 import Image from "next/image";
 import CommunitySearchGallery from "@/app/components/CommunitySearchGallery";
 import { useCitizenNavigation } from "@/app/components/useCitizenNavigation";
+import { getOrCreateInstallationId } from "@/lib/citizenInstallation.mjs";
 import { brandIcon } from "@/lib/brand";
 import { PET_CATEGORY, petValidation, normalizeContact } from "@/lib/petReport.mjs";
 
@@ -168,23 +169,6 @@ function saveNotifiedId(id: number) {
   );
 }
 
-const APP_INSTALLATION_STORAGE_KEY = "alerta_app_installation_id";
-
-function getOrCreateInstallationId() {
-  const saved = localStorage.getItem(APP_INSTALLATION_STORAGE_KEY);
-  if (saved) return saved;
-
-  const generated =
-    typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `${Date.now()}_${Math.random().toString(36).slice(2)}_${Math.random()
-          .toString(36)
-          .slice(2)}`;
-
-  localStorage.setItem(APP_INSTALLATION_STORAGE_KEY, generated);
-  return generated;
-}
-
 function getInstallationLocalityId() {
   const match = window.location.pathname.match(/^\/instalar\/([^/]+)/);
   return match ? decodeURIComponent(match[1]) : undefined;
@@ -193,10 +177,20 @@ function getInstallationLocalityId() {
 export default function Home() {
   const [isAndroidApp, setIsAndroidApp] = useState(false);
   const [description, setDescription] = useState("");
+  const [citizenAccount, setCitizenAccount] = useState<{mode:"OFF"|"OPTIONAL"|"REQUIRED";account:{email:string}|null}|null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh=()=>fetch("/api/cuenta",{cache:"no-store",signal:controller.signal}).then(r=>r.ok?r.json():null).then(d=>{if(d?.success&&!controller.signal.aborted)setCitizenAccount(d);}).catch(()=>{});
+    void refresh();
+    window.addEventListener("pageshow",refresh);
+    return ()=>{controller.abort();window.removeEventListener("pageshow",refresh);};
+  },[]);
+
   const [petKind, setPetKind] = useState<"lost" | "found">("lost");
   const [petPhone, setPetPhone] = useState("");
   const [civilDefenseType, setCivilDefenseType] = useState("");
   const [sending, setSending] = useState(false);
+  const [reportQuota, setReportQuota] = useState<{dailyRemaining:number;monthlyRemaining:number;reviewOnly:boolean;allowed:boolean;message:string} | null>(null);
   const [sendStep, setSendStep] = useState("");
   const [reportLocationStatus, setReportLocationStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [recordingBusy, setRecordingBusy] = useState(false);
@@ -1042,9 +1036,22 @@ export default function Home() {
     sendingRef.current = true;
     setSending(true);
     setMessage("");
-    setSendStep("CONFIRMANDO UBICACIÓN…");
+    setSendStep("COMPROBANDO LÍMITE…");
 
     try {
+      const installationId = getOrCreateInstallationId();
+      // Preflight avoids uploading files for a report that cannot be accepted.
+      const preview = await fetch("/api/reports?quota=1&category=" + encodeURIComponent(selected), {
+        headers: { "x-otam-installation": installationId }, cache: "no-store",
+      });
+      const quota = await preview.json().catch(() => null);
+      if (!preview.ok || !quota?.success) {
+        setMessage("❌ " + (quota?.message || "No se pudo comprobar el límite. Reintentá. Ante peligro inmediato, contactá a los servicios oficiales."));
+        return;
+      }
+      setReportQuota(quota);
+      if (!quota.allowed) { setMessage("⚠️ " + quota.message); return; }
+      setSendStep("CONFIRMANDO UBICACIÓN…");
       let position: GeolocationPosition;
       try {
         position = await getReportPosition();
@@ -1071,6 +1078,7 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           category: selected,
+          installationId,
           description: reportDescription,
           latitude: reportLatitude,
           longitude: reportLongitude,
@@ -1098,7 +1106,7 @@ export default function Home() {
         console.warn("Reporte recibido, no se pudo guardar el número en el dispositivo:", error);
       }
 
-      setMessage(`✅ Alerta enviada. Número de reporte: #${data.report?.id ?? ""}`);
+      setMessage(data.reviewOnly ? `✅ Urgencia enviada solo al centro para revisión. Sin avisos automáticos. Reporte #${data.report.id}. Ante peligro inmediato, usá los servicios oficiales.` : `✅ Alerta enviada. Número de reporte: #${data.report.id}`);
       setDescription("");
       setPetKind("lost");
       lastReportCategoryRef.current = "";
@@ -1125,6 +1133,19 @@ export default function Home() {
       setSendStep("");
     }
   }
+
+  useEffect(() => {
+    setReportQuota(null);
+    if (mainView !== "formulario" || !selected) return;
+    const controller = new AbortController();
+    fetch("/api/reports?quota=1&category=" + encodeURIComponent(selected), {
+      headers: { "x-otam-installation": getOrCreateInstallationId() },
+      cache: "no-store", signal: controller.signal,
+    }).then(r => r.ok ? r.json() : null).then(q => {
+      if (q?.success && !controller.signal.aborted) setReportQuota(q);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [mainView, selected]);
 
   useEffect(() => {
     if (mainView !== "formulario" || !selected) return;
@@ -1198,81 +1219,63 @@ export default function Home() {
             </div>
 
             <div className="mt-5 space-y-3 text-sm leading-5 text-slate-300">
-              <div className="rounded-2xl border border-red-500/20 bg-red-950/20 p-3">
-                <p className="font-bold text-white">🤝 ¿Qué es Alerta OTAM?</p>
-                <p className="mt-1">Es una plataforma de prevención y alertas comunitarias que puede utilizarse en cualquier localidad de Argentina. Permite informar situaciones, consultar lo que ocurre cerca, recibir avisos importantes y acceder a servicios útiles según la ubicación del usuario.</p>
-              </div>
-
               <div className="rounded-2xl bg-slate-900 p-3">
-                <p className="font-bold text-white">📱 ¿Cómo enviar un reporte?</p>
-                <p className="mt-1">Elegí qué está pasando, describí brevemente la situación y confirmá tu ubicación. Si es seguro, también podés adjuntar una foto, un video o un audio que ayude a comprender mejor lo ocurrido.</p>
+                <p className="font-bold text-white">📱 Nuevo reporte</p>
+                <p className="mt-1">Elegí una categoría, describí qué pasó y confirmá tu ubicación. Adjuntá foto, video o audio si es seguro hacerlo. Las ocho opciones son: Hurto / Robo / Disturbio, Persona sospechosa, Vehículo sospechoso, Accidente, Incendio, Emergencia, Defensa Civil y Mascotas perdidas.</p>
               </div>
-
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-950/25 p-3">
+                <p className="font-bold text-white">🛡️ Uso responsable</p>
+                <p className="mt-1">Podés enviar hasta 2 reportes normales por día y 5 por mes por cuenta verificada (o instalación mientras el registro sea opcional). Los límites se renuevan a medianoche y al inicio de cada mes (hora argentina). Si ya los alcanzaste, las urgencias reales de robo/disturbio, accidente, incendio o emergencia se reciben solo para revisión del centro, sin avisos automáticos a los vecinos. No envíes reportes inventados ni repetidos.</p>
+              </div>
               <div className="rounded-2xl bg-slate-900 p-3">
-                <p className="font-bold text-white">⚡ ¿Qué sucede después?</p>
-                <p className="mt-1">El reporte se registra con su categoría, horario y ubicación. El sistema lo organiza, determina su importancia y lo incorpora al mapa para que la información pueda ser útil rápidamente.</p>
+                <p className="font-bold text-white">🐾 Mascotas perdidas o encontradas</p>
+                <p className="mt-1">Elegí si la perdiste o la encontraste. Es obligatorio adjuntar una foto, descripción y teléfono de contacto, que queda reservado para el centro. El sistema puede detectar posibles coincidencias entre mascotas reportadas.</p>
               </div>
-
               <div className="rounded-2xl bg-slate-900 p-3">
-                <p className="font-bold text-white">🔔 Avisos realmente importantes</p>
-                <p className="mt-1">Con las notificaciones activadas, la aplicación puede avisarte sobre delitos, accidentes, incendios, emergencias y otras situaciones relevantes cercanas. Los avisos se seleccionan según el tipo de alerta, la distancia y su importancia para evitar alarmas innecesarias.</p>
+                <p className="font-bold text-white">🔎 Buscados</p>
+                <p className="mt-1">Consultá imágenes de mascotas, vehículos y bicicletas de búsquedas autorizadas por el centro de monitoreo cerca de tu ubicación. Solo se muestran publicaciones aprobadas. Si tenés información, enviá un aporte desde la publicación; no persigas ni intervengas.</p>
               </div>
-
               <div className="rounded-2xl bg-slate-900 p-3">
-                <p className="font-bold text-white">📍 Ubicación y mapa</p>
-                <p className="mt-1">La ubicación permite colocar cada reporte en el lugar correcto. En el mapa podés consultar situaciones recientes de la zona y conocer rápidamente dónde están ocurriendo.</p>
+                <p className="font-bold text-white">🔔 Alertas cercanas</p>
+                <p className="mt-1">Activá las notificaciones y el permiso de ubicación desde el inicio. Podés recibir avisos relevantes a hasta 5 km de tu ubicación registrada, incluyendo búsquedas aprobadas y avisos preventivos por coincidencias. La recepción depende de los permisos, conexión y disponibilidad del servicio.</p>
               </div>
-
               <div className="rounded-2xl bg-slate-900 p-3">
-                <p className="font-bold text-white">🧠 Información organizada de forma inteligente</p>
-                <p className="mt-1">La aplicación puede analizar los datos recibidos, ordenar las alertas por prioridad y detectar varios reportes que podrían estar relacionados. Así, una serie de avisos aislados puede transformarse en una advertencia más clara para la comunidad.</p>
+                <p className="font-bold text-white">🗺️ Mapa comunitario</p>
+                <p className="mt-1">Consultá alertas públicas recientes de los últimos 30 minutos en un radio de 5 km. Las ubicaciones son aproximadas; no se muestran fotos, datos personales ni todos los reportes recibidos.</p>
               </div>
-
               <div className="rounded-2xl bg-slate-900 p-3">
                 <p className="font-bold text-white">🌦️ Alertas meteorológicas</p>
-                <p className="mt-1">El sistema está preparado para incorporar y comunicar alertas meteorológicas oficiales amarillas y rojas cuando corresponda, ayudando a tomar precauciones con anticipación.</p>
+                <p className="mt-1">Recibí avisos oficiales del Servicio Meteorológico Nacional (SMN) según tu zona cuando estén disponibles. Revisá las recomendaciones y mantené las notificaciones activadas.</p>
               </div>
-
               <div className="rounded-2xl bg-slate-900 p-3">
-                <p className="font-bold text-white">👮‍♂️🚒🏥 Una comunidad conectada</p>
-                <p className="mt-1">Cualquier vecino que tenga la aplicación, incluidos policías, bomberos o personal médico que la utilicen como integrantes de la comunidad, puede recibir en segundos un aviso cercano que resulte pertinente. Esto puede ayudar a que la información llegue antes, aunque no constituye un aviso oficial ni garantiza la intervención de un servicio.</p>
+                <p className="font-bold text-white">🏥 Servicios útiles</p>
+                <p className="mt-1">Buscá centros de salud, farmacias y comisarías cercanas. Consultá sus datos, llamá si hay un teléfono disponible y abrí las indicaciones para llegar. En Emergencias tenés accesos a teléfonos oficiales.</p>
               </div>
-
               <div className="rounded-2xl bg-slate-900 p-3">
-                <p className="font-bold text-white">🏥✚👮 Servicios cercanos</p>
-                <p className="mt-1">Desde la pantalla principal podés buscar centros de salud, farmacias y comisarías cercanas usando la ubicación del teléfono. En Centros de salud podés encontrar hospitales, clínicas, CAPS y otros centros médicos próximos, llamar cuando haya un teléfono disponible y abrir la ruta para llegar.</p>
+                <p className="font-bold text-white">📋 Mis reportes</p>
+                <p className="mt-1">Consultá los números y estados de tus reportes. Con una cuenta verificada podés acceder a los nuevos reportes que enviaste desde otros dispositivos. Conservá el número para identificar tu aviso ante el centro.</p>
               </div>
-
               <div className="rounded-2xl bg-slate-900 p-3">
-                <p className="font-bold text-white">📄 Seguimiento de tus reportes</p>
-                <p className="mt-1">Desde “Mis reportes” podés consultar el estado de los avisos enviados desde este dispositivo, sin acceder a información privada de otros vecinos.</p>
+                <p className="font-bold text-white">🖥️ Centro de Monitoreo</p>
+                <p className="mt-1">Los centros habilitados reciben y gestionan los reportes de su jurisdicción, revisan evidencias y prioridades, coordinan organismos y autorizan publicaciones en Buscados. Los operadores pueden consultar historial y estadísticas.</p>
               </div>
-
-              <div className="rounded-2xl border border-sky-500/25 bg-sky-950/20 p-3">
-                <p className="font-bold text-sky-200">🖥️ Centro de Monitoreo y gestión operativa</p>
-                <p className="mt-1 text-slate-300">Alerta OTAM puede complementarse con un Centro de Monitoreo para municipios y organismos como Policía, Bomberos, Defensa Civil y áreas de emergencia. El sistema permite visualizar reportes en un mapa operativo, gestionar estados y prioridades, trabajar por jurisdicción y consultar estadísticas para apoyar la toma de decisiones.</p>
+              <div className="rounded-2xl bg-slate-900 p-3">
+                <p className="font-bold text-white">🧠 Análisis inteligente</p>
+                <p className="mt-1">El sistema ayuda a organizar alertas y detectar posibles coincidencias de mascotas, vehículos o personas en búsqueda. Las coincidencias de personas y vehículos pueden vincular jurisdicciones distintas. Son indicios para revisión humana, no identificaciones concluyentes.</p>
               </div>
-
-              <div className="rounded-2xl border border-violet-500/25 bg-violet-950/20 p-3">
-                <p className="font-bold text-violet-200">🧠 Análisis y asistencia mediante IA</p>
-                <p className="mt-1 text-slate-300">El software puede utilizar herramientas de inteligencia artificial para organizar información, detectar posibles coincidencias entre reportes, asistir el seguimiento de vehículos o personas cargadas para búsqueda y destacar situaciones que requieren mayor atención. La IA funciona como apoyo al operador y no reemplaza la evaluación humana.</p>
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-950/25 p-3">
+                <p className="font-bold text-white">⚠️ Seguridad y privacidad</p>
+                <p className="mt-1">No te expongas, no persigas, no acuses a nadie ni intervengas para obtener imágenes. Salvo la foto obligatoria de mascotas, adjuntar archivos es opcional. Usá datos verídicos y respetá la privacidad de otras personas.</p>
               </div>
-
-
-              <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3 text-amber-100/90">
-                <p className="font-bold">⚠️ Tu seguridad es primero</p>
-                <p className="mt-1">No persigas, no intervengas y no te expongas para obtener imágenes. La foto, el video y el audio son siempre opcionales.</p>
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-950/25 p-3">
+                <p className="font-bold text-white">☎️ Ante peligro inmediato</p>
+                <p className="mt-1">Alerta OTAM no reemplaza a Policía, Bomberos, Defensa Civil ni emergencias médicas y no garantiza una respuesta de los organismos. Contactá directamente a los servicios oficiales si necesitás asistencia urgente.</p>
               </div>
-
-              <div className="rounded-2xl border border-red-500/30 bg-red-950/30 p-3">
-                <p className="font-bold text-white">☎️ Ante una emergencia</p>
-                <p className="mt-1 text-slate-300">Alerta OTAM no reemplaza a la Policía, Bomberos, emergencias médicas ni al 911. Si existe peligro inmediato, utilizá los servicios oficiales.</p>
+              <div className="rounded-2xl bg-slate-900 p-3">
+                <p className="font-bold text-white">🇦🇷 Alerta OTAM en todo el país</p>
+                <p className="mt-1">La app adapta reportes, servicios y avisos según la ubicación del teléfono. La gestión operativa depende de que exista un centro habilitado para la jurisdicción correspondiente.</p>
               </div>
-
-              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/25 p-3">
-                <p className="font-bold text-emerald-200">🇦🇷 Disponible para cualquier localidad de Argentina</p>
-                <p className="mt-1 text-slate-300">El nombre Alerta OTAM identifica a la plataforma, pero su funcionamiento no está limitado a Comandante Nicanor Otamendi. La aplicación utiliza la ubicación del teléfono para adaptar reportes, mapa, servicios y avisos a la zona donde se encuentra cada usuario, por lo que puede utilizarse en localidades de todo el país.</p>
-              </div>
+              <a href="/privacidad" className="block text-center font-bold text-sky-300 underline">Política de privacidad</a>
             </div>
 
             <button
@@ -1752,12 +1755,16 @@ export default function Home() {
           <>
             <section className="pt-3">
               <h2 className="text-xl font-black leading-tight">¿Qué necesitás hacer?</h2>
+              {citizenAccount && (citizenAccount.mode !== "OFF" || citizenAccount.account) && <a href="/cuenta" className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm">
+                <span className="min-w-0"><b className="block text-cyan-100">{citizenAccount.account ? "✓ Mi cuenta verificada" : "👤 Ingresar con correo"}</b><span className="block truncate text-xs text-slate-400">{citizenAccount.account?.email || (citizenAccount.mode==="REQUIRED"?"Necesario para enviar reportes":"Registrate para guardar tu historial")}</span></span><span className="text-cyan-300">›</span>
+              </a>}
             </section>
 
             <section className="mt-3 space-y-2">
               <button
                 type="button"
                 onClick={() => {
+                  if (citizenAccount?.mode === "REQUIRED" && !citizenAccount.account) { window.location.href="/cuenta"; return; }
                   setCivilDefenseType("");
                   setMessage("");
                   navigation.openView("alertas");
@@ -1815,7 +1822,7 @@ export default function Home() {
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/20 text-2xl">📋</div>
                   <div className="min-w-0 flex-1">
                     <p className="text-lg font-black text-amber-100">Mis reportes</p>
-                    <p className="mt-1 text-xs leading-5 text-slate-400">Revisá el estado de las alertas enviadas desde este dispositivo.</p>
+                    <p className="mt-1 text-xs leading-5 text-slate-400">Revisá tus alertas y el historial de tu cuenta o dispositivo.</p>
                   </div>
                   <span className="text-2xl text-amber-300">›</span>
                 </div>
@@ -1845,7 +1852,7 @@ export default function Home() {
               <div className="mt-4 rounded-2xl border border-slate-700 bg-slate-900 p-4 text-center text-sm font-semibold">{message}</div>
             )}
 
-            <CommunitySearchGallery latitude={latitude} longitude={longitude} detailId={modal === "search" ? navigation.screen.detailId ?? null : null} onOpen={id => navigation.openModal("search", id)} onClose={() => navigation.closeModal("search")} />
+            <CommunitySearchGallery accountRequired={citizenAccount?.mode==="REQUIRED" && !citizenAccount.account} latitude={latitude} longitude={longitude} detailId={modal === "search" ? navigation.screen.detailId ?? null : null} onOpen={id => navigation.openModal("search", id)} onClose={() => navigation.closeModal("search")} />
             <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs">
               <span>Alertas cercanas · 5 km</span><span className={notificationsEnabled ? "text-emerald-300 font-bold" : "text-slate-400"}>{notificationChecked ? notificationsEnabled ? "🔔 Activas" : "🔕 Desactivadas" : "Comprobando…"}</span>
             </div>
@@ -1993,6 +2000,12 @@ export default function Home() {
           <>
             <div className="citizen-report-body">
               <div className="citizen-report-fields rounded-2xl border border-slate-800 bg-slate-900">
+                <div className="rounded-xl border border-slate-700 bg-slate-950 p-2.5 text-xs text-slate-300" aria-live="polite">
+                  <p className="font-bold text-white">Uso responsable · 2 por día / 5 por mes</p>
+                  {citizenAccount?.mode === "REQUIRED" && !citizenAccount.account && <a href="/cuenta" className="mt-2 block rounded-lg bg-sky-900 p-2 text-center font-bold text-sky-100">Ingresar con correo para reportar</a>}
+                  {reportQuota && <p className="mt-1">Disponibles: {reportQuota.dailyRemaining} hoy · {reportQuota.monthlyRemaining} este mes.</p>}
+                  {reportQuota?.message && <p className="mt-1 text-amber-200">{reportQuota.message}</p>}
+                </div>
                 {selected === PET_CATEGORY && (
                   <div className="grid grid-cols-2 gap-2" aria-label="Tipo de reporte de mascota">
                     {(["lost", "found"] as const).map(kind => <button key={kind} type="button" disabled={sending} aria-pressed={petKind === kind} onClick={() => setPetKind(kind)}
