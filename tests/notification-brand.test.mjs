@@ -41,6 +41,7 @@ test("FCM y Web Push usan el título unificado; Firebase conserva ambos formatos
   assert.match(fcm, /payload.showWhenBackground/);
   assert.match(web, /title: brandedNotificationTitle\(payload.title\)/);
   assert.match(web, /icon: brandIcon\("siren", 192\)/);
+  assert.ok(web.includes('badge: "/icons/otam-siren-badge-v1-96.png"'));
   assert.match(source("lib/weatherAlerts.ts"), /const \{ title, body \} = weatherNotificationContent\(alert\)/);
 });
 
@@ -57,14 +58,23 @@ test("notificación web identifica el remitente incluso con un payload meteorol�
   const push = listeners.get("push");
   let pending;
   push({
-    data: {json: () => ({title: "🌦️ Aviso meteorológico oficial", body: "Tormentas", tag: "weather-45", priority: "high", url: "/"})},
+    data: {json: () => ({title: "🌦️ Aviso meteorológico oficial", body: "Tormentas", tag: "weather-45", priority: "high", url: "/", badge: "/icons/otam-siren-v1-maskable-192.png"})},
     waitUntil: promise => pending = promise,
   });
   await pending;
   assert.equal(shown.title, "Alerta OTAM · 🌦️ Aviso meteorológico oficial");
   assert.equal(shown.icon, "/icons/otam-siren-v1-192.png");
+  assert.equal(shown.badge, "/icons/otam-siren-badge-v1-96.png");
   assert.equal(shown.tag, "weather-45");
   assert.equal(shown.data.url, "/");
   assert.equal(shown.data.priority, "high");
   assert.equal(foreground.payload.title, shown.title);
+});
+
+test("el icono de notificación es un PNG de 96x96 con canal alfa", () => {
+  const badge = readFileSync(new URL("../public/icons/otam-siren-badge-v1-96.png", import.meta.url));
+  assert.equal(badge.toString("hex", 0, 8), "89504e470d0a1a0a");
+  assert.equal(badge.readUInt32BE(16), 96);
+  assert.equal(badge.readUInt32BE(20), 96);
+  assert.equal(badge[25], 6); // PNG RGBA
 });

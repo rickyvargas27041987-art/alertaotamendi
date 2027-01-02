@@ -123,7 +123,7 @@ export async function sendWebPush(
         JSON.stringify({
           title: brandedNotificationTitle(payload.title),
           icon: brandIcon("siren", 192),
-          badge: brandIcon("siren", 192, true),
+          badge: "/icons/otam-siren-badge-v1-96.png",
 
           body:
             payload.body,

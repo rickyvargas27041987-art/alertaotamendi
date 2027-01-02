@@ -132,7 +132,9 @@ self.addEventListener("push", (event) => {
 
           // Identidad visual propia cuando la notificación llega por Web Push/PWA.
           icon: data.icon || "/icons/otam-siren-v1-192.png",
-          badge: data.badge || "/icons/otam-siren-v1-maskable-192.png",
+          // Android convierte la transparencia en la silueta de la barra de estado.
+          // Usar siempre el badge dedicado, incluso con payloads anteriores.
+          badge: "/icons/otam-siren-badge-v1-96.png",
 
           /*
            * El tag evita que el mismo reporte
