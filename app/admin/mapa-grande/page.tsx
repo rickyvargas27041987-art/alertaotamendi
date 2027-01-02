@@ -109,7 +109,7 @@ export default function MapaGrandePage() {
     const priority = priorityOf(report);
     if (!manual && priority !== "high" && priority !== "critical") return;
 
-    const generation = ++focusKeyRef.current;
+    const generation = focusKeyRef.current = Math.max(Date.now(), focusKeyRef.current + 1);
     setFocusTarget({ latitude: report.latitude, longitude: report.longitude, radiusMeters: 1000, key: focusKeyRef.current });
     const institutional = role === "INSTITUTIONAL";
     setAlertCard({ report, priority, address: institutional ? "Sector aproximado" : "Obteniendo dirección…", area: institutional ? "La ubicación exacta está protegida." : "", manual });

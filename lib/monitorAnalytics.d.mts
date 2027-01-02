@@ -1,0 +1,16 @@
+type Territory = { province?: string | null; district?: string | null; locality?: string | null };
+type StatsReport = Territory & { id: number; category: string; status: string; createdAt: string | Date; acknowledgedAt?: string | Date | null; aiPriority?: string | null };
+type Located = Territory & { id: number; category: string; status: string; latitude: number | null; longitude: number | null };
+type Count = [string, number];
+type Pattern = { status: string; reportCount: number; lastReportAt: string | Date; centerLatitude: number | null; centerLongitude: number | null; radiusKm: number };
+export function argentinaDay(value: string | Date | number): string;
+export function withinArgentinaDates(value: string | Date | number, from?: string, to?: string): boolean;
+export function territorialKey(r: Territory): string;
+export function territorialLabel(r: Territory): string;
+export function territoryOptions(reports: Territory[]): [string,string][];
+export function summarizeReports(reports: StatsReport[]): {total:number; active:number; resolved:number; discarded:number; averageResponse:number|null; responseSamples:number; resolutionPercent:number|null; categories:Count[]; priorities:Count[]; statuses:Count[]; localities:Count[]; peakHours:Count[]};
+export function activitySeries(reports: StatsReport[], from?:string,to?:string,now?:number): {key:string; from:string; to:string; label:string; count:number}[];
+export function hotZones(reports: Located[]): {key:string; latitude:number; longitude:number; count:number; locality:string; mainCategory:string}[];
+export function sameAnalysisJurisdiction(a:Territory,b:Territory):boolean;
+export function livePreventivePattern(alert:Pattern,now?:number):boolean;
+export function patternAuthorized<T extends {id:number}>(alert:{reportIds:number[]},reports:T[],allowed:(r:T)=>boolean):boolean;

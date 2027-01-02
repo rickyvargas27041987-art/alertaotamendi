@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { patternAuthorized, livePreventivePattern } from "@/lib/monitorAnalytics.mjs";
 import { prisma } from "@/lib/prisma";
 import { canManageCenter, canOperateReport, canViewReport, getMonitorActor } from "@/lib/monitorAuth";
 
@@ -23,6 +24,7 @@ export async function GET() {
           status: {
             in: ["pendiente", "en_revision"],
           },
+          lastReportAt: { gte: new Date(Date.now() - 7 * 86400000) },
         },
         orderBy: [
           {
@@ -32,25 +34,28 @@ export async function GET() {
             updatedAt: "desc",
           },
         ],
-        take: 50,
+
       });
 
     const reportIds = Array.from(new Set(allAlerts.flatMap((alert) => alert.reportIds)));
     const reports = reportIds.length
       ? await prisma.report.findMany({
           where: { id: { in: reportIds } },
-          select: { id: true, province: true, district: true, locality: true },
+          select: { id: true, category: true, province: true, district: true, locality: true, status: true, reviewOnly: true, createdAt: true },
         })
       : [];
     const reportById = new Map(reports.map((report) => [report.id, report]));
-    const alerts = actor.role === "ADMIN"
-      ? allAlerts
-      : allAlerts.filter((alert) =>
-          alert.reportIds.some((reportId) => {
-            const report = reportById.get(reportId);
-            return report ? canViewReport(actor, report) : false;
-          })
-        );
+    // A mixed-jurisdiction pattern is reserved to national administration.
+    // Never expose out-of-scope IDs, centers, summaries or review actions.
+    const alerts = allAlerts.filter(alert => actor.role === "ADMIN" ||
+      patternAuthorized(alert, reports, report => canViewReport(actor, report)))
+      .slice(0, 50).map(alert => ({
+        ...alert,
+        mapActive: livePreventivePattern(alert) && [...new Set(alert.reportIds)].filter(id => {
+          const report = reportById.get(id);
+          return report && !report.reviewOnly && ["pendiente", "en_analisis", "verificada"].includes(report.status) && Date.now()-report.createdAt.getTime()<30*60000 && report.createdAt.getTime()<=Date.now();
+        }).length >= 3,
+      }));
 
     return NextResponse.json({
       success: true,
@@ -136,9 +141,9 @@ export async function PATCH(
     }
     const relatedReports = await prisma.report.findMany({
       where: { id: { in: existing.reportIds } },
-      select: { province: true, district: true, locality: true },
+      select: { id: true, category: true, province: true, district: true, locality: true },
     });
-    if (actor.role !== "ADMIN" && !relatedReports.some((report) => canOperateReport(actor, report))) {
+    if (actor.role !== "ADMIN" && !patternAuthorized(existing, relatedReports, (report) => canOperateReport(actor, report))) {
       return NextResponse.json({ success: false, error: "No tenés autorización para esta jurisdicción." }, { status: 403 });
     }
 

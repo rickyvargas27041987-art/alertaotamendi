@@ -21,12 +21,16 @@ export async function POST(request: Request) {
       }),
       prisma.personPatternAlert.findMany({
         where: { status: { in: PREVENTIVE_STATUSES }, reportCount: { gte: 3 }, lastReportAt: time, centerLatitude: latitude, centerLongitude: longitude ?? { not: null } },
-        select: { id: true, status: true, reportCount: true, lastReportAt: true, centerLatitude: true, centerLongitude: true },
+        select: { id: true, status: true, reportCount: true, reportIds: true, lastReportAt: true, centerLatitude: true, centerLongitude: true },
         orderBy: { lastReportAt: "desc" }, take: 101,
       }),
     ]);
+    const ids = [...new Set(patterns.flatMap(pattern=>pattern.reportIds))];
+    const activeReports = await prisma.report.findMany({where:{id:{in:ids},reviewOnly:false,status:{in:ACTIVE_STATUSES},createdAt:time},select:{id:true}});
+    const active = new Set(activeReports.map(report=>report.id));
+    const validPatterns = patterns.filter(pattern=>[...new Set(pattern.reportIds)].filter(id=>active.has(id)).length>=3);
     const markers = [...reports.slice(0, 500).map(r => publicMarker(r, origin, now)),
-      ...patterns.slice(0, 100).map(r => publicMarker(r, origin, now, true))].filter(Boolean);
+      ...validPatterns.slice(0, 100).map(r => publicMarker(r, origin, now, true))].filter(Boolean);
     return NextResponse.json({ success: true, markers, limited: reports.length > 500 || patterns.length > 100 }, { headers });
   } catch (error) {
     console.error("Error cargando mapa comunitario:", error);

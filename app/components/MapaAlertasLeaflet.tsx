@@ -20,6 +20,8 @@ import {
 } from "react-leaflet";
 
 import L from "leaflet";
+import { hotZones as calculateHotZones, livePreventivePattern } from "@/lib/monitorAnalytics.mjs";
+import { validReportCoordinates } from "@/lib/reportJurisdiction.mjs";
 
 import type {
   LatLngBoundsExpression,
@@ -50,6 +52,9 @@ type Report = {
   latitude: number | null;
   longitude: number | null;
   createdAt: string;
+  province?: string | null;
+  district?: string | null;
+  locality?: string | null;
 };
 
 type MapFocusTarget = {
@@ -77,6 +82,8 @@ type PreventiveAlert = {
   status?: string;
   createdAt: string;
   updatedAt?: string;
+  lastReportAt?: string;
+  mapActive?: boolean;
 };
 
 type WeatherMapArea = {
@@ -866,11 +873,13 @@ function AdminViewport({
   selectedLocation,
   locationKey,
   focusTarget,
+  fitKey,
 }: {
   reports: Report[];
   resetKey: number;
   selectedLocation: AdminSelectedLocation;
   locationKey: number;
+  fitKey?: string;
   focusTarget:
     MapFocusTarget | null;
 }) {
@@ -1109,6 +1118,7 @@ function AdminViewport({
     selectedLocation,
     locationKey,
     focusTarget?.key,
+    fitKey,
   ]);
 
   return null;
@@ -1461,6 +1471,8 @@ export default function MapaAlertasLeaflet({
             const match =
               localidades.find(
                 (item) =>
+                  normalized(item.provincia) === normalized(zone.province) &&
+                  normalized(item.municipio || item.departamento || "") === normalized(zone.district) &&
                   normalized(
                     item.nombre
                   ) ===
@@ -1967,10 +1979,13 @@ export default function MapaAlertasLeaflet({
     };
   }
 
+  const boundaryRequest = useRef(0);
+
   async function mostrarPartido(
     provinceIdValue: string,
     districtValue: string
   ) {
+    const requestId = ++boundaryRequest.current;
     const province =
       provincias.find(
         (item) =>
@@ -2058,6 +2073,7 @@ export default function MapaAlertasLeaflet({
         await response.json();
 
       if (
+        requestId !== boundaryRequest.current ||
         !response.ok ||
         !data.success ||
         !data.boundary
@@ -2107,6 +2123,7 @@ export default function MapaAlertasLeaflet({
   function seleccionarPartido(
     value: string
   ) {
+    boundaryRequest.current++;
     setDistrict(value);
     setLocalidadId("");
     setSelectedDistrictBoundary(
@@ -2145,6 +2162,7 @@ export default function MapaAlertasLeaflet({
   function seleccionarLocalidad(
     id: string
   ) {
+    const requestId = ++boundaryRequest.current;
     setLocalidadId(id);
 
     const localidad =
@@ -2161,6 +2179,7 @@ export default function MapaAlertasLeaflet({
       );
 
     if (!localidad) {
+      if (district) void mostrarPartido(provinciaId, district);
       return;
     }
 
@@ -2210,6 +2229,7 @@ export default function MapaAlertasLeaflet({
       )
       .then((data) => {
         if (
+          requestId !== boundaryRequest.current ||
           !data?.success ||
           !Array.isArray(
             data.bounds
@@ -2269,6 +2289,7 @@ export default function MapaAlertasLeaflet({
   }
 
   async function mostrarMiJurisdiccion() {
+    const requestId = ++boundaryRequest.current;
     const zone =
       primaryZone;
 
@@ -2405,6 +2426,7 @@ export default function MapaAlertasLeaflet({
           : null;
 
       if (
+        requestId === boundaryRequest.current &&
         data?.success &&
         Array.isArray(
           data.bounds
@@ -2473,6 +2495,7 @@ export default function MapaAlertasLeaflet({
     Promise.all(
       uniqueZones.map(
         async (zone) => {
+          try {
           const params =
             new URLSearchParams(
               {
@@ -2509,6 +2532,7 @@ export default function MapaAlertasLeaflet({
                   data.boundary as GeoJsonObject,
               }
             : null;
+          } catch { return null; }
         }
       )
     )
@@ -2569,7 +2593,7 @@ export default function MapaAlertasLeaflet({
   ======================================================= */
 
   useEffect(() => {
-    if (privacyMode) {
+    if (privacyMode || hotZoneMode) {
       setPreventiveAlerts(
         []
       );
@@ -2613,8 +2637,7 @@ export default function MapaAlertasLeaflet({
                 (
                   alert: PreventiveAlert
                 ) =>
-                  alert.reportCount >=
-                  3
+                  alert.mapActive !== false && livePreventivePattern({ ...alert, status: alert.status || "pendiente", lastReportAt: alert.lastReportAt || alert.createdAt })
               )
             );
           }
@@ -2623,6 +2646,7 @@ export default function MapaAlertasLeaflet({
             "Error cargando perímetros preventivos:",
             error
           );
+          if (!cancelled) setPreventiveAlerts(previous => previous.filter(alert => livePreventivePattern({...alert, status:alert.status || "pendiente", lastReportAt:alert.lastReportAt || alert.createdAt})));
         }
       };
 
@@ -2647,6 +2671,7 @@ export default function MapaAlertasLeaflet({
   }, [
     mode,
     privacyMode,
+    hotZoneMode,
   ]);
 
   /* =======================================================
@@ -2657,14 +2682,8 @@ export default function MapaAlertasLeaflet({
     useMemo(() => {
       return reports.filter(
         (report) => {
-          if (
-            report.latitude ===
-              null ||
-            report.longitude ===
-              null
-          ) {
-            return false;
-          }
+          if (!validReportCoordinates(report)) return false;
+          if (hotZoneMode && report.status === "descartada") return false;
 
           const status =
             report.status
@@ -2709,6 +2728,7 @@ export default function MapaAlertasLeaflet({
       reports,
       filtro,
       mode,
+      hotZoneMode,
     ]);
 
   const markerPositions =
@@ -2847,107 +2867,10 @@ export default function MapaAlertasLeaflet({
       kioskMode,
     ]);
 
-  const hotZones =
-    useMemo(() => {
-      if (!hotZoneMode) {
-        return [] as Array<{
-          key: string;
-          latitude: number;
-          longitude: number;
-          count: number;
-        }>;
-      }
-
-      const groups =
-        new Map<
-          string,
-          {
-            latitude: number;
-            longitude: number;
-            count: number;
-          }
-        >();
-
-      for (
-        const report of
-        filteredReports
-      ) {
-        if (
-          report.latitude ===
-            null ||
-          report.longitude ===
-            null
-        ) {
-          continue;
-        }
-
-        const latBucket =
-          Math.round(
-            report.latitude *
-              100
-          ) / 100;
-
-        const lonBucket =
-          Math.round(
-            report.longitude *
-              100
-          ) / 100;
-
-        const key =
-          `${latBucket.toFixed(
-            2
-          )}:${lonBucket.toFixed(
-            2
-          )}`;
-
-        const current =
-          groups.get(key);
-
-        if (current) {
-          current.count +=
-            1;
-        } else {
-          groups.set(
-            key,
-            {
-              latitude:
-                latBucket,
-
-              longitude:
-                lonBucket,
-
-              count: 1,
-            }
-          );
-        }
-      }
-
-      return [
-        ...groups.entries(),
-      ]
-        .map(
-          ([
-            key,
-            value,
-          ]) => ({
-            key,
-            ...value,
-          })
-        )
-        .filter(
-          (item) =>
-            item.count >= 2
-        )
-        .sort(
-          (a, b) =>
-            b.count -
-            a.count
-        )
-        .slice(0, 30);
-    }, [
-      filteredReports,
-      hotZoneMode,
-    ]);
+  const hotZones = useMemo(
+    () => hotZoneMode ? calculateHotZones(filteredReports) : [],
+    [filteredReports, hotZoneMode]
+  );
 
   /* =======================================================
      SOLICITAR UBICACIÓN
@@ -3388,6 +3311,7 @@ export default function MapaAlertasLeaflet({
                   onChange={(
                     event
                   ) => {
+                    boundaryRequest.current++;
                     setProvinciaId(
                       event
                         .target
@@ -3657,13 +3581,14 @@ export default function MapaAlertasLeaflet({
                   resetKey
                 }
                 selectedLocation={
-                  adminSelectedLocation
+                  hotZoneMode ? null : adminSelectedLocation
                 }
+                fitKey={hotZoneMode ? (hotZones.map(zone => zone.key).join("|") || filteredReports.map(report => report.id).join("|")) : undefined}
                 locationKey={
                   adminLocationKey
                 }
                 focusTarget={
-                  focusTarget
+                  hotZoneMode ? null : focusTarget
                 }
               />
             ) : (
@@ -3809,6 +3734,7 @@ export default function MapaAlertasLeaflet({
 
             {mode ===
               "admin" &&
+              !hotZoneMode &&
               weatherLayerEnabled &&
               weatherMapAlerts.map(
                 (alert) => {
@@ -4191,13 +4117,7 @@ export default function MapaAlertasLeaflet({
             {hotZoneMode &&
               hotZones.map(
                 (zone) => {
-                  const radius =
-                    Math.min(
-                      850,
-                      220 +
-                        zone.count *
-                          70
-                    );
+                  const radius = 700; // Radio ilustrativo de la celda, no depende de la cantidad.
 
                   const fillOpacity =
                     Math.min(
@@ -4272,7 +4192,7 @@ export default function MapaAlertasLeaflet({
 
             {/* ALERTAS PREVENTIVAS AGRUPADAS */}
 
-            {preventiveAlerts.map(
+            {!hotZoneMode && preventiveAlerts.filter(alert=>livePreventivePattern({...alert,status:alert.status || "pendiente",lastReportAt:alert.lastReportAt || alert.createdAt})).map(
               (alert) => {
                 if (
                   alert.centerLatitude ===

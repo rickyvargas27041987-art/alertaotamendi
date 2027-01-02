@@ -6,6 +6,7 @@ import Image from "next/image";
 import { brandIcon } from "@/lib/brand";
 import { connectionStatus, needsReview, reconcileAlerts, reportPriority } from "@/lib/monitorReliability.mjs";
 import { isImmediateReport, isOlderVerified, compareImmediate, isArchivedReport, isRetentionCandidate } from "@/lib/reportDesk.mjs";
+import { hotZones, territorialKey, territoryOptions, withinArgentinaDates } from "@/lib/monitorAnalytics.mjs";
 import { missingJurisdiction, validReportCoordinates } from "@/lib/reportJurisdiction.mjs";
 import ReportRetentionButton from "../components/ReportRetentionButton";
 import ReportJurisdictionEditor from "../components/ReportJurisdictionEditor";
@@ -247,6 +248,7 @@ const [aiError, setAiError] = useState<string | null>(null);
   const [historyStatus, setHistoryStatus] = useState("todos");
   const [historyCategory, setHistoryCategory] = useState("todas");
   const [historyPriority, setHistoryPriority] = useState("todas");
+  const [historyTerritory, setHistoryTerritory] = useState("");
   const [historyFrom, setHistoryFrom] = useState("");
   const [historyTo, setHistoryTo] = useState("");
   const [emergencyMode, setEmergencyMode] = useState(false);
@@ -809,11 +811,11 @@ const [aiError, setAiError] = useState<string | null>(null);
     return reports.filter((report) => {
       if (!esActiva(report.status)) return false;
       if (emergencyMode && !["critical", "high"].includes(reportPriority(report))) return false;
-      if (report.latitude === null || report.longitude === null) return false;
+      if (!validReportCoordinates(report) || isArchivedReport(report, current)) return false;
       if (mapPeriod === "todas") return true;
 
       const createdAt = new Date(report.createdAt).getTime();
-      if (!Number.isFinite(createdAt)) return false;
+      if (!Number.isFinite(createdAt) || createdAt >= current + 60000) return false;
 
       const diffHours =
         (current - createdAt) / (1000 * 60 * 60); 
@@ -864,16 +866,14 @@ const [aiError, setAiError] = useState<string | null>(null);
 
   const historyReports = useMemo(() => {
     const term = historySearch.trim().toLowerCase();
-    const fromMs = historyFrom ? new Date(`${historyFrom}T00:00:00`).getTime() : null;
-    const toMs = historyTo ? new Date(`${historyTo}T23:59:59`).getTime() : null;
+
 
     return reports.filter((report) => {
       if (historyStatus !== "todos" && report.status !== historyStatus) return false;
       if (historyCategory !== "todas" && report.category !== historyCategory) return false;
       if (historyPriority !== "todas" && reportPriority(report) !== historyPriority) return false;
-      const created = new Date(report.createdAt).getTime();
-      if (fromMs !== null && created < fromMs) return false;
-      if (toMs !== null && created > toMs) return false;
+      if (historyTerritory && territorialKey(report) !== historyTerritory) return false;
+      if (!withinArgentinaDates(report.createdAt, historyFrom, historyTo)) return false;
       if (!term) return true;
       const number = term.replace(/^#/, "");
       if (/^\d+$/.test(number)) return String(report.id) === number;
@@ -881,29 +881,10 @@ const [aiError, setAiError] = useState<string | null>(null);
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(term));
     });
-  }, [reports, historySearch, historyStatus, historyCategory, historyPriority, historyFrom, historyTo]);
+  }, [reports, historySearch, historyStatus, historyCategory, historyPriority, historyFrom, historyTo, historyTerritory]);
 
-  const hotZoneSummary = useMemo(() => {
-    const groups = new Map<string, { count: number; latitude: number; longitude: number; categories: Map<string, number>; locality: string }>();
-    for (const report of historyReports) {
-      if (report.latitude === null || report.longitude === null) continue;
-      const lat = Math.round(report.latitude * 100) / 100;
-      const lon = Math.round(report.longitude * 100) / 100;
-      const key = `${lat.toFixed(2)}:${lon.toFixed(2)}`;
-      const existing = groups.get(key) ?? { count: 0, latitude: lat, longitude: lon, categories: new Map<string, number>(), locality: report.locality || report.district || "Sector sin nombre" };
-      existing.count += 1;
-      existing.categories.set(report.category, (existing.categories.get(report.category) ?? 0) + 1);
-      groups.set(key, existing);
-    }
-    return [...groups.entries()]
-      .map(([key, group]) => ({
-        key, ...group,
-        mainCategory: [...group.categories.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "Sin categoría",
-      }))
-      .filter((group) => group.count >= 2)
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 10);
-  }, [historyReports]);
+  const historyTerritories = useMemo(() => territoryOptions(reports), [reports]);
+  const hotZoneSummary = useMemo(() => hotZones(historyReports), [historyReports]);
 
   const alertPriority = alertaNueva ? reportPriority(alertaNueva) : "low";
   const alertVisual =
@@ -1514,7 +1495,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                 <div>
                   <p className="text-xs font-bold uppercase tracking-[0.2em] text-violet-400">Centro de análisis</p>
                   <h2 className="text-xl font-black">Historial y estadísticas</h2>
-                  <p className="mt-1 text-sm text-slate-400">Analiza los reportes visibles para tu usuario y jurisdicción.</p>
+                  <p className="mt-1 text-sm text-slate-400">Analiza los reportes conservados, incluidos los archivados, dentro de tus permisos.</p>
                 </div>
                 <button onClick={() => setHistoryOpen(false)} className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-sm font-bold hover:bg-slate-800">✕ Cerrar</button>
               </div>
@@ -1530,10 +1511,11 @@ const [aiError, setAiError] = useState<string | null>(null);
                 <select value={historyPriority} onChange={(e) => setHistoryPriority(e.target.value)} className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm">
                   <option value="todas">Todas las prioridades</option><option value="critical">Crítica</option><option value="high">Alta</option><option value="medium">Media</option><option value="low">Baja</option>
                 </select>
-                <button onClick={() => { setHistorySearch(""); setHistoryStatus("todos"); setHistoryCategory("todas"); setHistoryPriority("todas"); setHistoryFrom(""); setHistoryTo(""); }} className="rounded-xl border border-slate-700 px-3 py-2 text-sm font-bold hover:bg-slate-800">Limpiar filtros</button>
+                <button onClick={() => { setHistorySearch(""); setHistoryStatus("todos"); setHistoryCategory("todas"); setHistoryPriority("todas"); setHistoryTerritory(""); setHistoryFrom(""); setHistoryTo(""); }} className="rounded-xl border border-slate-700 px-3 py-2 text-sm font-bold hover:bg-slate-800">Limpiar filtros</button>
               </div>
 
-              <div className="ops-history-dates grid gap-2 sm:grid-cols-2">
+              <div className="ops-history-dates grid gap-2 sm:grid-cols-3">
+                <label className="text-xs text-slate-400">Jurisdicción<select value={historyTerritory} onChange={(e) => setHistoryTerritory(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm"><option value="">Todas las zonas autorizadas</option>{historyTerritories.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
                 <label className="text-xs text-slate-400">Desde<input type="date" value={historyFrom} onChange={(e) => setHistoryFrom(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" /></label>
                 <label className="text-xs text-slate-400">Hasta<input type="date" value={historyTo} onChange={(e) => setHistoryTo(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" /></label>
               </div>
@@ -1564,7 +1546,7 @@ const [aiError, setAiError] = useState<string | null>(null);
 
               {historyTab === "estadisticas" && (
                 <div className="mt-4">
-                  <OperationalStatistics reports={historyReports} />
+                  <OperationalStatistics reports={historyReports} from={historyFrom} to={historyTo} />
                 </div>
               )}
 
@@ -1575,7 +1557,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                   </div>
                   <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
                     <h3 className="font-black">🔥 Sectores con mayor concentración</h3>
-                    <p className="mt-1 text-xs leading-5 text-slate-500">Agrupación aproximada por sectores de ~1 km. Es una ayuda operativa, no una conclusión policial.</p>
+                    <p className="mt-1 text-xs leading-5 text-slate-500">Hasta 10 sectores con al menos 2 reportes no descartados, agrupados en celdas aproximadas de 1 km. No son límites de delitos ni conclusiones policiales.</p>
                     <div className="mt-3 space-y-2">
                       {hotZoneSummary.length === 0 && <div className="rounded-xl bg-slate-900 p-4 text-sm text-slate-400">Aún no hay suficiente concentración para marcar zonas calientes con estos filtros.</div>}
                       {hotZoneSummary.map((zone, index) => <div key={zone.key} className="rounded-xl border border-slate-800 bg-slate-900 p-3"><div className="flex items-center justify-between"><b>#{index + 1} · {zone.locality}</b><span className="rounded-full bg-red-500/15 px-2 py-1 text-xs font-black text-red-300">{zone.count} reportes</span></div><p className="mt-1 text-xs text-slate-400">Predomina: {displayCategory(zone.mainCategory)}</p></div>)}

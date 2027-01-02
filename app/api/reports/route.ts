@@ -7,7 +7,7 @@ import { canOperateReport, canViewReport, getMonitorActor } from "@/lib/monitorA
 import { notifyOperationalResponders, notifyPreventivePolice } from "@/lib/operationalNotifications";
 import { calcularDistanciaKm,sendWebPush,} from "@/lib/webPush";
 import { sendFcmNotification } from "@/lib/fcm";
-import { canonicalJurisdiction } from "@/lib/reportJurisdiction.mjs";
+import { validReportCoordinates, canonicalJurisdiction } from "@/lib/reportJurisdiction.mjs";
 import { localidadesArgentina } from "@/app/data/localidadesArgentina";
 import { ownedMediaPath } from "@/lib/reportMediaRetention.mjs";
 import { resolveJurisdiction } from "@/lib/jurisdiction";
@@ -591,73 +591,63 @@ async function evaluateSuspiciousPattern(report: {
   id: number; category: string; description: string; latitude: number | null; longitude: number | null; createdAt: Date;
   province?: string | null; district?: string | null; locality?: string | null;
 }) {
-  if (report.latitude === null || report.longitude === null) return;
-  const since = new Date(report.createdAt.getTime() - PREVENTIVE_WINDOW_MINUTES * 60 * 1000);
-  const candidates = await prisma.report.findMany({
-    where: {
-      id: { not: report.id }, category: report.category, reviewOnly: false,
-      createdAt: { gte: since, lte: report.createdAt },
-      latitude: { not: null }, longitude: { not: null },
-    },
-    orderBy: { createdAt: "desc" }, take: 40,
-  });
-
-  const related = candidates.filter((candidate) => {
-    const distance = calcularDistanciaKm(report.latitude!, report.longitude!, candidate.latitude!, candidate.longitude!);
-    if (!Number.isFinite(distance) || distance > PREVENTIVE_MAX_RADIUS_KM) return false;
-    // Muy cerca: la zona por sí sola alcanza. Más lejos: exigimos detalles compartidos.
-    return distance <= 0.35 || sharedDetailCount(report.description, candidate.description) >= 2;
-  });
-
-  const group = [report, ...related].slice(0, 12);
-  if (group.length < 3) return;
-
-  const reportIds = Array.from(new Set(group.map((item) => item.id)));
-  const latitudes = group.map((item) => item.latitude!).filter(Number.isFinite);
-  const longitudes = group.map((item) => item.longitude!).filter(Number.isFinite);
-  const centerLatitude = latitudes.reduce((a,b) => a+b, 0) / latitudes.length;
-  const centerLongitude = longitudes.reduce((a,b) => a+b, 0) / longitudes.length;
-  const farthestKm = Math.max(...group.map((item) => calcularDistanciaKm(centerLatitude, centerLongitude, item.latitude!, item.longitude!)));
-  const radiusKm = Math.max(0.15, Math.min(1.5, farthestKm + 0.12));
-
-  const recentAlerts = await prisma.personPatternAlert.findMany({
-    where: { category: report.category, status: { in: ["pendiente", "en_revision"] }, lastReportAt: { gte: since } },
-    orderBy: { updatedAt: "desc" }, take: 20,
-  });
-  const existing = recentAlerts.find((alert) =>
-    alert.reportIds.some((id) => reportIds.includes(id)) ||
-    (alert.centerLatitude !== null && alert.centerLongitude !== null &&
-      calcularDistanciaKm(centerLatitude, centerLongitude, alert.centerLatitude, alert.centerLongitude) <= PREVENTIVE_MAX_RADIUS_KM)
-  );
-
-  let preventiveAlert;
-  let isNew = false;
-  let crossedEscalationThreshold = false;
-  if (existing) {
-    const merged = Array.from(new Set([...existing.reportIds, ...reportIds]));
-    crossedEscalationThreshold = existing.reportCount < 6 && merged.length >= 6;
-    preventiveAlert = await prisma.personPatternAlert.update({
-      where: { id: existing.id },
-      data: {
-        triggerReportId: report.id, reportIds: merged, reportCount: merged.length,
-        centerLatitude, centerLongitude, radiusKm, timeWindowMinutes: PREVENTIVE_WINDOW_MINUTES,
-        summary: `Se detectaron ${merged.length} reportes coincidentes de ${report.category} en el sector.`,
-        reason: existing.reason || "Coincidencia por proximidad geográfica y/o detalles compartidos entre reportes.",
-        lastReportAt: report.createdAt,
+  if (!validReportCoordinates(report)) return;
+  const result = await prisma.$transaction(async tx => {
+    // Serializa la agrupación de una misma categoría, incluso entre instancias.
+    // Las llamadas a push se hacen fuera de la transacción.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"otam-preventive:" + report.category}, 0))`;
+    const current = await tx.report.findUnique({where:{id:report.id},select:{status:true,reviewOnly:true}});
+    if (!current || current.reviewOnly || !["pendiente","en_analisis","verificada"].includes(current.status)) return null;
+    const now = Date.now();
+    if (report.createdAt.getTime() > now || now - report.createdAt.getTime() >= PREVENTIVE_WINDOW_MINUTES * 60000) return null;
+    const since = new Date(now - PREVENTIVE_WINDOW_MINUTES * 60 * 1000);
+    const candidates = await tx.report.findMany({
+      where: {
+        id: { not: report.id }, category: report.category, reviewOnly: false,
+        status: {in:["pendiente","en_analisis","verificada"]},
+        createdAt: { gte: since, lte: new Date() },
+        latitude: {gte:report.latitude! - 0.01, lte:report.latitude! + 0.01},
+        longitude: {gte:report.longitude! - 0.025, lte:report.longitude! + 0.025},
       },
+      orderBy: { createdAt: "desc" },
     });
-  } else {
-    isNew = true;
-    preventiveAlert = await prisma.personPatternAlert.create({
-      data: {
-        category: report.category, triggerReportId: report.id, reportIds, reportCount: reportIds.length,
-        centerLatitude, centerLongitude, radiusKm, timeWindowMinutes: PREVENTIVE_WINDOW_MINUTES,
-        summary: `Se detectaron ${reportIds.length} reportes coincidentes de ${report.category} en el sector.`,
-        reason: "Coincidencia por proximidad geográfica y/o detalles compartidos entre reportes.",
-        status: "pendiente", lastReportAt: report.createdAt,
-      },
+    const related = candidates.filter(candidate => {
+      if (!validReportCoordinates(candidate) || Math.abs(candidate.createdAt.getTime()-report.createdAt.getTime()) > PREVENTIVE_WINDOW_MINUTES*60000) return false;
+      const distance = calcularDistanciaKm(report.latitude!, report.longitude!, candidate.latitude!, candidate.longitude!);
+      if (!Number.isFinite(distance) || distance > PREVENTIVE_MAX_RADIUS_KM) return false;
+      return distance <= 0.35 || sharedDetailCount(report.description, candidate.description) >= 2;
     });
-  }
+    const group = [report, ...related].slice(0, 12);
+    if (group.length < 3) return null;
+    const reportIds = [...new Set(group.map(item => item.id))];
+    const centerLatitude = group.reduce((sum,item)=>sum+item.latitude!,0)/group.length;
+    const centerLongitude = group.reduce((sum,item)=>sum+item.longitude!,0)/group.length;
+    const farthestKm = Math.max(...group.map(item=>calcularDistanciaKm(centerLatitude,centerLongitude,item.latitude!,item.longitude!)));
+    const radiusKm = Math.max(0.15, Math.min(1.5, farthestKm+0.12));
+    const lastReportAt = new Date(Math.max(...group.map(item=>item.createdAt.getTime())));
+    const existing = await tx.personPatternAlert.findFirst({
+      where:{category:report.category,status:{in:["pendiente","en_revision"]},lastReportAt:{gte:since},reportIds:{hasSome:reportIds}},
+      orderBy:{lastReportAt:"desc"},
+    });
+    const data = {triggerReportId:report.id, reportIds, reportCount:reportIds.length,
+      centerLatitude,centerLongitude,radiusKm,timeWindowMinutes:PREVENTIVE_WINDOW_MINUTES,
+      summary:`Se detectaron ${reportIds.length} reportes coincidentes de ${report.category} en el sector.`,lastReportAt};
+    if (existing && existing.lastReportAt > lastReportAt) return null;
+    if (existing) {
+      // No ampliar el radio con IDs descartados ni de ventanas anteriores.
+      // Conservar el motivo de entrega previo para evitar repetir la escalada.
+      const wasEscalated = existing.reportCount >= 6 || existing.reason?.includes("Escalada enviada") || existing.reason?.includes("Escalada reservada");
+      const crossed = !wasEscalated && reportIds.length >= 6;
+      const reason = (existing.reason || "Coincidencia por proximidad geográfica y/o detalles compartidos.") + (crossed ? " Escalada reservada." : "");
+      const preventiveAlert = await tx.personPatternAlert.update({where:{id:existing.id},data:{...data,reason}});
+      return {preventiveAlert,isNew:false,crossedEscalationThreshold:crossed};
+    }
+    const preventiveAlert = await tx.personPatternAlert.create({data:{...data,category:report.category,status:"pendiente",
+      reason:"Coincidencia por proximidad geográfica y/o detalles compartidos entre reportes."+(reportIds.length>=6?" Escalada reservada.":"")}});
+    return {preventiveAlert,isNew:true,crossedEscalationThreshold:false};
+  });
+  if (!result) return;
+  const {preventiveAlert,isNew,crossedEscalationThreshold} = result;
 
   // Primer aviso al nacer (3 coincidencias) y una única actualización reforzada
   // cuando el mismo patrón crece y alcanza 6 coincidencias.
@@ -676,12 +666,13 @@ async function evaluateSuspiciousPattern(report: {
     });
 
     const deliverySummary = `Último aviso: FCM ${metrics.fcm.sent}/${metrics.fcm.targeted} enviados · Web ${metrics.web.sent}/${metrics.web.targeted} enviados · fallidos ${metrics.fcm.failed + metrics.web.failed}.`;
-    await prisma.personPatternAlert.update({
-      where: { id: preventiveAlert.id },
-      data: {
-        notificationSentAt: new Date(),
-        reason: `Coincidencia por proximidad geográfica y/o detalles compartidos entre reportes. ${deliverySummary}`,
-      },
+    console.log("[PREVENTIVE]", deliverySummary);
+    await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"otam-preventive:" + report.category}, 0))`;
+      const current = await tx.personPatternAlert.findUnique({where:{id:preventiveAlert.id}});
+      if (!current) return;
+      const reason = (current.reason || "").replace(/Último aviso: FCM[^.]*\./g, "").trim();
+      await tx.personPatternAlert.update({where:{id:preventiveAlert.id},data:{notificationSentAt:new Date(),reason:reason+" "+deliverySummary}});
     });
   }
 }

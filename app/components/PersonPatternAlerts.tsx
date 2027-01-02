@@ -19,6 +19,7 @@ type PersonPatternAlert = {
   lastReportAt: string;
   createdAt: string;
   updatedAt: string;
+  mapActive?: boolean;
 };
 
 type Props = {
@@ -33,7 +34,7 @@ export default function PersonPatternAlerts({
   const [actionId, setActionId] = useState<number | null>(null);
 
   const initializedRef = useRef(false);
-  const latestSignatureRef = useRef<string | null>(null);
+  const knownAlertsRef = useRef(new Set<number>());
 
   const playPatternAlarm = useCallback(() => {
     try {
@@ -122,27 +123,11 @@ export default function PersonPatternAlerts({
 
       setAlerts(nextAlerts);
 
-      const latest = nextAlerts[0] ?? null;
-
-      // Solo avisamos cuando NACE una alerta preventiva.
-      // Si luego se suma un 4.º/5.º reporte, no repetimos el beep.
-      const signature = latest ? String(latest.id) : null;
-
-      if (!initializedRef.current) {
-        initializedRef.current = true;
-        latestSignatureRef.current = signature;
-        return;
-      }
-
-      if (
-        signature &&
-        latestSignatureRef.current &&
-        signature !== latestSignatureRef.current
-      ) {
-        playPatternAlarm();
-      }
-
-      latestSignatureRef.current = signature;
+      const fresh = nextAlerts.filter(alert => alert.mapActive !== false);
+      const hasNew = fresh.some(alert => !knownAlertsRef.current.has(alert.id));
+      for (const alert of nextAlerts) knownAlertsRef.current.add(alert.id);
+      if (initializedRef.current && hasNew) playPatternAlarm();
+      initializedRef.current = true;
     } catch (error) {
       console.error(
         "Error cargando alertas de patrón:",
@@ -224,7 +209,7 @@ export default function PersonPatternAlerts({
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-amber-400 px-3 py-1 text-[11px] font-black uppercase tracking-[0.14em] text-black">
-              ⚠️ Alerta preventiva generada
+              {alert.mapActive === false ? "Revisión de patrón anterior" : "⚠️ Alerta preventiva generada"}
             </div>
 
             <h2 className="mt-3 text-xl font-black text-white">
@@ -237,7 +222,7 @@ export default function PersonPatternAlerts({
           </div>
 
           <span className="rounded-xl border border-amber-400/30 bg-black/30 px-3 py-2 text-xs font-bold text-amber-200">
-            IA
+            Posible coincidencia
           </span>
         </div>
       </div>
@@ -246,6 +231,7 @@ export default function PersonPatternAlerts({
         <p className="text-sm leading-5 text-slate-200">
           {alert.summary}
         </p>
+        {alert.mapActive === false && <p className="text-xs text-amber-200">Perímetro no vigente; queda pendiente de revisión.</p>}
 
         {alert.reason && (
           <div className="rounded-2xl border border-slate-800 bg-slate-900 p-3">

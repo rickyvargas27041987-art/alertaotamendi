@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { sameAnalysisJurisdiction } from "@/lib/monitorAnalytics.mjs";
+import { validReportCoordinates } from "@/lib/reportJurisdiction.mjs";
 import { reportPriority } from "@/lib/monitorReliability.mjs";
 import { canOperateReport, getMonitorActor } from "@/lib/monitorAuth";
 
@@ -376,6 +378,7 @@ export async function POST(
         select: {
           id: true,
           reviewOnly: true,
+          status: true,
           category: true,
           description: true,
           latitude: true,
@@ -414,8 +417,7 @@ export async function POST(
     let nearbyReports: NearbyReport[] = [];
 
     if (
-      report.latitude !== null &&
-      report.longitude !== null
+      validReportCoordinates(report) && report.province && report.district
     ) {
       /*
        * Usamos la fecha del propio reporte.
@@ -455,7 +457,12 @@ export async function POST(
             },
             category: { not: "Mascotas perdidas" },
             reviewOnly: false,
-
+            status: { not: "descartada" },
+            province: { equals: report.province, mode: "insensitive" },
+            district: { equals: report.district, mode: "insensitive" },
+            locality: report.locality ? { equals: report.locality, mode: "insensitive" } : null,
+            latitude: {gte:report.latitude! - 0.01,lte:report.latitude! + 0.01},
+            longitude: {gte:report.longitude! - 0.025,lte:report.longitude! + 0.025},
             createdAt: {
               gte: startTime,
               lte: endTime,
@@ -466,6 +473,7 @@ export async function POST(
             id: true,
             category: true,
             description: true,
+            province: true, district: true, locality: true,
             latitude: true,
             longitude: true,
             createdAt: true,
@@ -480,6 +488,7 @@ export async function POST(
 
       nearbyReports =
         possibleReports
+          .filter(candidate => sameAnalysisJurisdiction(report, candidate) && (!actor || canOperateReport(actor, candidate)))
           .filter(
             (
               candidate
@@ -487,8 +496,7 @@ export async function POST(
               latitude: number;
               longitude: number;
             } =>
-              candidate.latitude !== null &&
-              candidate.longitude !== null
+              validReportCoordinates(candidate)
           )
           .map((candidate) => {
             const distanceKm =
@@ -605,6 +613,7 @@ REGLAS GENERALES
 ==================================================
 
 - No inventes información.
+- En summary y reason describí exclusivamente el reporte principal; no incluyas datos de otros reportes. Las relaciones van únicamente en relationSummary.
 - No afirmes como comprobado algo que solamente fue reportado.
 - No identifiques ni acuses personas.
 - No descartes automáticamente ningún reporte.
@@ -903,7 +912,7 @@ tu análisis es solamente apoyo para el operador.
       );
 
     analysis.relatedReportIds =
-      analysis.relatedReportIds.filter(
+      [...new Set(analysis.relatedReportIds)].filter(
         (id) =>
           allowedRelatedIds.has(id)
       );
@@ -918,6 +927,7 @@ tu análisis es solamente apoyo para el operador.
     ) {
       analysis.relatedReports =
         false;
+      analysis.relationSummary = "No hay reportes relacionados válidos entre los candidatos autorizados.";
     }
 
     /* =====================================================
@@ -973,194 +983,10 @@ tu análisis es solamente apoyo para el operador.
         },
       });
 
-    /* =====================================================
-       DETECTAR PATRÓN DE PERSONA SOSPECHOSA
-       3 O MÁS REPORTES POSIBLEMENTE RELACIONADOS
-       EN 1 KM / 30 MINUTOS
-    ===================================================== */
-
-    let personPatternAlert:
-      | {
-          id: number;
-          triggerReportId: number;
-          reportIds: number[];
-          reportCount: number;
-          centerLatitude: number | null;
-          centerLongitude: number | null;
-          radiusKm: number;
-          timeWindowMinutes: number;
-          summary: string;
-          reason: string | null;
-          confidence: number | null;
-          status: string;
-          lastReportAt: Date;
-          createdAt: Date;
-          updatedAt: Date;
-        }
-      | null = null;
-
-    const isPersonSuspiciousReport =
-      report.category === "Persona sospechosa" ||
-      analysis.category === "Persona sospechosa";
-
-    if (isPersonSuspiciousReport) {
-      const relatedPersonReportIds =
-        analysis.relatedReportIds.filter(
-          (relatedId) =>
-            nearbyReports.some(
-              (candidate) =>
-                candidate.id === relatedId &&
-                candidate.category ===
-                  "Persona sospechosa"
-            )
-        );
-
-      const patternReportIds =
-        Array.from(
-          new Set([
-            report.id,
-            ...relatedPersonReportIds,
-          ])
-        );
-
-      if (patternReportIds.length >= 3) {
-        const recentPatternAlerts =
-          await prisma.personPatternAlert.findMany({
-            where: {
-              category: "Persona sospechosa",
-              status: {
-                in: ["pendiente", "en_revision"],
-              },
-              lastReportAt: {
-                gte: new Date(
-                  report.createdAt.getTime() -
-                    RELATED_TIME_MINUTES *
-                      60 *
-                      1000
-                ),
-                lte: new Date(
-                  report.createdAt.getTime() +
-                    RELATED_TIME_MINUTES *
-                      60 *
-                      1000
-                ),
-              },
-            },
-            orderBy: {
-              updatedAt: "desc",
-            },
-            take: 20,
-          });
-
-        const existingPattern =
-          recentPatternAlerts.find((alert) => {
-            const sharesReport =
-              alert.reportIds.some((id) =>
-                patternReportIds.includes(id)
-              );
-
-            if (sharesReport) {
-              return true;
-            }
-
-            if (
-              report.latitude === null ||
-              report.longitude === null ||
-              alert.centerLatitude === null ||
-              alert.centerLongitude === null
-            ) {
-              return false;
-            }
-
-            const distanceKm =
-              calculateDistanceKm(
-                report.latitude,
-                report.longitude,
-                alert.centerLatitude,
-                alert.centerLongitude
-              );
-
-            return (
-              Number.isFinite(distanceKm) &&
-              distanceKm <= RELATED_RADIUS_KM
-            );
-          });
-
-        if (existingPattern) {
-          const mergedReportIds =
-            Array.from(
-              new Set([
-                ...existingPattern.reportIds,
-                ...patternReportIds,
-              ])
-            );
-
-          personPatternAlert =
-            await prisma.personPatternAlert.update({
-              where: {
-                id: existingPattern.id,
-              },
-              data: {
-                triggerReportId: report.id,
-                reportIds: mergedReportIds,
-                reportCount:
-                  mergedReportIds.length,
-                centerLatitude:
-                  report.latitude,
-                centerLongitude:
-                  report.longitude,
-                radiusKm:
-                  RELATED_RADIUS_KM,
-                timeWindowMinutes:
-                  RELATED_TIME_MINUTES,
-                summary:
-                  `La IA detectó ${mergedReportIds.length} reportes posiblemente relacionados de Persona sospechosa en la misma zona.`,
-                reason:
-                  analysis.relationSummary,
-                confidence:
-                  analysis.confidence,
-                status: "pendiente",
-                lastReportAt:
-                  report.createdAt,
-              },
-            });
-        } else {
-          personPatternAlert =
-            await prisma.personPatternAlert.create({
-              data: {
-                category: "Persona sospechosa",
-                triggerReportId:
-                  report.id,
-                reportIds:
-                  patternReportIds,
-                reportCount:
-                  patternReportIds.length,
-                centerLatitude:
-                  report.latitude,
-                centerLongitude:
-                  report.longitude,
-                radiusKm:
-                  RELATED_RADIUS_KM,
-                timeWindowMinutes:
-                  RELATED_TIME_MINUTES,
-                summary:
-                  `La IA detectó ${patternReportIds.length} reportes posiblemente relacionados de Persona sospechosa en la misma zona.`,
-                reason:
-                  analysis.relationSummary,
-                confidence:
-                  analysis.confidence,
-                status: "pendiente",
-                lastReportAt:
-                  report.createdAt,
-              },
-            });
-        }
-
-        console.log(
-          `[IA] Patrón de Persona sospechosa detectado: ${personPatternAlert.reportCount} reportes relacionados. Alerta #${personPatternAlert.id}.`
-        );
-      }
-    }
+    // El motor preventivo de /api/reports es el único que genera perímetros.
+    // La IA sugiere relaciones para revisión humana; un reanálisis no debe
+    // duplicar, ampliar ni reactivar una alerta pública.
+    const personPatternAlert = null;
 
     /* =====================================================
        COMPARAR FOTO CON VEHÍCULOS ACTIVOS EN SEGUIMIENTO
@@ -1180,7 +1006,12 @@ tu análisis es solamente apoyo para el operador.
     // VehicleWatch references are synced into TrackingTarget by the national migration.
     // The durable tracking queue handles new matches; retain historical response shape.
     const historicalVehicleMatches = await prisma.vehicleMatch.findMany({ where: { reportId: report.id }, take: 200 });
-    vehicleMatches.push(...historicalVehicleMatches);
+    if (!actor || actor.role === "ADMIN") vehicleMatches.push(...historicalVehicleMatches);
+    else {
+      const sources = await prisma.report.findMany({where:{id:{in:historicalVehicleMatches.map(match=>match.sourceReportId)}},select:{id:true,category:true,province:true,district:true,locality:true}});
+      const allowed = new Set(sources.filter(source=>canOperateReport(actor, source)).map(source=>source.id));
+      vehicleMatches.push(...historicalVehicleMatches.filter(match=>allowed.has(match.sourceReportId)));
+    }
 
     /* =====================================================
        RESPUESTA AL CENTRO DE MONITOREO

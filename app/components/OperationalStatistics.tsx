@@ -1,5 +1,7 @@
 "use client";
 
+import { activitySeries, summarizeReports } from "@/lib/monitorAnalytics.mjs";
+
 type StatsReport = {
   id: number;
   category: string;
@@ -10,22 +12,10 @@ type StatsReport = {
   aiPriority?: string | null;
   locality?: string | null;
   district?: string | null;
+  province?: string | null;
 };
 
 const COLORS = ["bg-red-500", "bg-orange-500", "bg-yellow-500", "bg-cyan-500", "bg-violet-500", "bg-emerald-500"];
-
-function priority(report: StatsReport) {
-  if (["critical", "high", "medium", "low"].includes(report.aiPriority || "")) return report.aiPriority as string;
-  if (["Emergencia", "Delito / Robo"].includes(report.category)) return "critical";
-  if (["Accidente", "Incendio"].includes(report.category)) return "high";
-  return "low";
-}
-
-function entries(values: string[]) {
-  const counter = new Map<string, number>();
-  values.forEach((value) => counter.set(value, (counter.get(value) || 0) + 1));
-  return [...counter.entries()].sort((a, b) => b[1] - a[1]);
-}
 
 function Bars({ title, values, labels }: { title: string; values: Array<[string, number]>; labels?: Record<string, string> }) {
   const max = Math.max(1, ...values.map(([, count]) => count));
@@ -50,41 +40,21 @@ function Bars({ title, values, labels }: { title: string; values: Array<[string,
   );
 }
 
-export default function OperationalStatistics({ reports }: { reports: StatsReport[] }) {
-  const now = new Date();
-  const days = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(now);
-    date.setHours(0, 0, 0, 0);
-    date.setDate(date.getDate() - (6 - index));
-    const next = new Date(date);
-    next.setDate(next.getDate() + 1);
-    return {
-      label: date.toLocaleDateString("es-AR", { weekday: "short" }).replace(".", ""),
-      count: reports.filter((report) => {
-        const created = new Date(report.createdAt);
-        return created >= date && created < next;
-      }).length,
-    };
-  });
-  const dayMax = Math.max(1, ...days.map((day) => day.count));
-  const resolved = reports.filter((report) => report.status === "resuelta").length;
-  const active = reports.filter((report) => !["resuelta", "descartada"].includes(report.status)).length;
-  const responseMinutes = reports
-    .filter((report) => report.acknowledgedAt)
-    .map((report) => Math.max(0, (new Date(report.acknowledgedAt!).getTime() - new Date(report.createdAt).getTime()) / 60000));
-  const averageResponse = responseMinutes.length ? Math.round(responseMinutes.reduce((a, b) => a + b, 0) / responseMinutes.length) : null;
-  const peakHours = entries(reports.map((report) => `${String(new Date(report.createdAt).getHours()).padStart(2, "0")}:00`)).slice(0, 6);
-  const localities = entries(reports.map((report) => report.locality || report.district || "Sin localidad")).slice(0, 6);
+export default function OperationalStatistics({ reports, from = "", to = "" }: { reports: StatsReport[]; from?: string; to?: string }) {
+  const stats = summarizeReports(reports);
+  const days = activitySeries(reports, from, to);
+  const dayMax = Math.max(1, ...days.map(day => day.count));
 
   return (
     <div className="ops-compact space-y-2">
       <div className="ops-toolbar ops-counts">
         {[
-          ["Reportes", reports.length, "text-white"],
-          ["Activos", active, "text-orange-300"],
-          ["Resueltos", resolved, "text-emerald-300"],
-          ["Resolución", reports.length ? `${Math.round((resolved / reports.length) * 100)}%` : "—", "text-cyan-300"],
-          ["Respuesta promedio", averageResponse === null ? "Sin datos" : `${averageResponse} min`, "text-violet-300"],
+          ["Reportes", stats.total, "text-white"],
+          ["Sin cerrar", stats.active, "text-orange-300"],
+          ["Resueltos", stats.resolved, "text-emerald-300"],
+          ["Descartados", stats.discarded, "text-slate-300"],
+          ["Resolución", stats.resolutionPercent === null ? "—" : `${stats.resolutionPercent}%`, "text-cyan-300"],
+          ["Respuesta promedio", stats.averageResponse === null ? "Sin datos" : `${stats.averageResponse} min · ${stats.responseSamples} casos`, "text-violet-300"],
         ].map(([label, value, color]) => (
           <div key={String(label)} className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
             <p className="text-xs text-slate-500">{label}</p>
@@ -95,14 +65,14 @@ export default function OperationalStatistics({ reports }: { reports: StatsRepor
 
       <div className="rounded-2xl border border-slate-800 bg-slate-950 p-4">
         <div className="flex items-end justify-between">
-          <div><h3 className="font-black">Actividad de los últimos 7 días</h3><p className="mt-1 text-xs text-slate-500">Cantidad de alertas recibidas por día</p></div>
-          <span className="text-xs font-bold text-cyan-300">EN TIEMPO REAL</span>
+          <div><h3 className="font-black">{from || to ? "Actividad del período" : "Actividad de los últimos 7 días"}</h3><p className="mt-1 text-xs text-slate-500">Reportes recibidos · hora argentina</p></div>
+          <span className="text-xs font-bold text-cyan-300">{days.length ? `${days[0].from} a ${days[days.length-1].to}` : "Sin período válido"}</span>
         </div>
-        <div className="mt-3 flex h-32 items-end gap-2 sm:gap-4">
+        <div className="mt-3 flex h-36 items-end gap-2 overflow-x-auto">
           {days.map((day) => (
-            <div key={day.label} className="flex h-full flex-1 flex-col items-center justify-end gap-2">
+            <div key={day.key} title={`${day.from} a ${day.to}`} className="flex min-w-12 h-full flex-1 flex-col items-center justify-end gap-2">
               <b className="text-xs tabular-nums text-slate-300">{day.count}</b>
-              <div className="w-full rounded-t-lg bg-gradient-to-t from-cyan-700 to-cyan-400 transition-all" style={{ height: `${Math.max(3, (day.count / dayMax) * 84)}px` }} />
+              <div className="w-full rounded-t-lg bg-gradient-to-t from-cyan-700 to-cyan-400 transition-all" style={{ height: `${(day.count / dayMax) * 84}px` }} />
               <span className="text-[10px] uppercase text-slate-500">{day.label}</span>
             </div>
           ))}
@@ -110,15 +80,15 @@ export default function OperationalStatistics({ reports }: { reports: StatsRepor
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        <Bars title="Por categoría" values={entries(reports.map((report) => report.category))} labels={{"Delito / Robo":"Hurto / Robo / Disturbio"}} />
-        <Bars title="Por prioridad" values={entries(reports.map(priority))} labels={{ critical: "🔴 Crítica", high: "🟠 Alta", medium: "🟡 Media", low: "🟢 Baja" }} />
-        <Bars title="Por estado" values={entries(reports.map((report) => report.status))} labels={{ pendiente: "Pendiente", en_analisis: "En análisis", verificada: "Verificada", resuelta: "Resuelta", descartada: "Descartada" }} />
-        <Bars title="Localidades con más reportes" values={localities} />
-        <Bars title="Horarios con mayor actividad" values={peakHours} />
+        <Bars title="Por categoría" values={stats.categories} labels={{"Delito / Robo":"Hurto / Robo / Disturbio"}} />
+        <Bars title="Por prioridad" values={stats.priorities} labels={{ critical: "🔴 Crítica", high: "🟠 Alta", medium: "🟡 Media", low: "🟢 Baja" }} />
+        <Bars title="Por estado" values={stats.statuses} labels={{ pendiente: "Pendiente", en_analisis: "En análisis", verificada: "Verificada", resuelta: "Resuelta", descartada: "Descartada" }} />
+        <Bars title="Localidades con más reportes" values={stats.localities} />
+        <Bars title="Horarios con mayor actividad" values={stats.peakHours} />
       </div>
 
       <p className="rounded-xl border border-cyan-500/20 bg-cyan-950/20 p-3 text-xs leading-5 text-cyan-100/70">
-        Los resultados respetan los filtros seleccionados y la jurisdicción habilitada para el operador. Las estadísticas son apoyo para la gestión y no representan una conclusión policial.
+        Los resultados respetan los filtros seleccionados y la jurisdicción habilitada para el operador. Incluyen descartados y archivos conservados; la resolución es sobre el total filtrado. La respuesta mide el tiempo hasta el primer reconocimiento, en los casos con datos válidos. Las estadísticas son apoyo para la gestión y no representan una conclusión policial.
       </p>
     </div>
   );
