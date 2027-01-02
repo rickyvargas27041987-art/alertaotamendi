@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { MonitorActor } from "@/lib/monitorAuth";
-import { subscriptionHasAccess } from "@/lib/subscription";
+import { centerLicenseInclude, monitoringHasAccess } from "@/lib/centerLicense";
 
 export const OPERATIONAL_COOKIE = "operational_session";
 export const OPERATIONAL_PERIOD_HOURS = 12;
@@ -216,7 +216,7 @@ export async function ensureCenterConfig(
     include: {
       ownerUser: {
         include: {
-          zones: true,
+          zones: true, ...centerLicenseInclude,
         },
       },
       organization: {
@@ -246,7 +246,7 @@ export async function ensureOrganizationConfig(
     include: {
       ownerUser: {
         include: {
-          zones: true,
+          zones: true, ...centerLicenseInclude,
         },
       },
       organization: {
@@ -375,7 +375,7 @@ export async function getOperationalSession() {
           include: {
             ownerUser: {
               include: {
-                zones: true,
+                zones: true, ...centerLicenseInclude,
               },
             },
             organization: {
@@ -407,7 +407,7 @@ export async function getOperationalSession() {
 
   if (
     session.config.ownerUser &&
-    !subscriptionHasAccess(
+    !monitoringHasAccess(
       session.config.ownerUser
     )
   ) {

@@ -66,7 +66,7 @@ test("asignación y auditoría tienen una transacción y control de escrituras s
 test("renovación solo si la sesión sigue válida y la cuenta habilitada, sin cambiar suscripciones", () => {
   const code = source("lib/monitorAuth.ts");
   assert.match(code, /session.expiresAt <= new Date\(\) \|\| !session.user.active/);
-  assert.ok(code.indexOf("if (!subscriptionHasAccess(session.user)) return null") < code.indexOf("await prisma.monitorSession.updateMany"));
+  assert.ok(code.indexOf("if (!monitoringHasAccess(session.user)) return null") < code.indexOf("await prisma.monitorSession.updateMany"));
   assert.match(code, /expiresAt: \{ gt: now \}/);
   assert.match(code, /RENEW_BEFORE_MS = SESSION_MS \/ 2/);
   assert.match(source("app/api/admin/me/route.ts"), /getMonitorActor\(true\)/);

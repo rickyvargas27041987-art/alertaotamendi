@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
-import { subscriptionHasAccess } from "@/lib/subscription";
+import { centerLicenseInclude, monitoringHasAccess } from "@/lib/centerLicense";
 
 export type MonitorActor = {
   kind: "legacy_admin" | "user";
@@ -94,10 +94,10 @@ export async function getMonitorActor(renew = false): Promise<MonitorActor | nul
   if (!token) return null;
   const session = await prisma.monitorSession.findUnique({
     where: { tokenHash: hashSessionToken(token) },
-    include: { user: { include: { zones: true } } },
+    include: { user: { include: { zones: true, ...centerLicenseInclude } } },
   });
   if (!session || session.expiresAt <= new Date() || !session.user.active) return null;
-  if (!subscriptionHasAccess(session.user)) return null;
+  if (!monitoringHasAccess(session.user)) return null;
   if (renew && session.expiresAt.getTime() - Date.now() <= RENEW_BEFORE_MS) {
     const now = new Date();
     const renewed = await prisma.monitorSession.updateMany({
@@ -116,11 +116,11 @@ export async function getMonitorActor(renew = false): Promise<MonitorActor | nul
     organizationType: session.user.organizationType as MonitorActor["organizationType"],
     zones: session.user.zones.map(z => ({ province: z.province, district: z.district, locality: z.locality })),
     subscription: {
-      plan: session.user.subscriptionPlan,
-      status: session.user.subscriptionStatus,
-      endsAt: session.user.subscriptionEndsAt,
-      autoRenew: session.user.subscriptionAutoRenew,
-      mpStatus: session.user.mpStatus,
+      plan: session.user.center?.subscriptionPlan ?? session.user.subscriptionPlan,
+      status: session.user.center?.subscriptionStatus ?? session.user.subscriptionStatus,
+      endsAt: session.user.center ? session.user.center.subscriptionEndsAt : session.user.subscriptionEndsAt,
+      autoRenew: session.user.center ? false : session.user.subscriptionAutoRenew,
+      mpStatus: session.user.center ? null : session.user.mpStatus,
     },
   };
 }

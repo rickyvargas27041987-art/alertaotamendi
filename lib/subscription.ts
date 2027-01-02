@@ -9,6 +9,7 @@ export type SubscriptionLike = {
   subscriptionEndsAt?: Date | string | null;
   subscriptionAutoRenew?: boolean | null;
   mpStatus?: string | null;
+  mpLastPaymentAt?: Date | string | null;
 };
 
 export const PLAN_LABELS: Record<SubscriptionPlan, string> = {
@@ -37,13 +38,13 @@ export function subscriptionHasAccess(user: SubscriptionLike, now = new Date()) 
   // Los administradores del sistema no quedan bloqueados por facturación.
   if (String(user.role).toUpperCase() === "ADMIN") return true;
 
-  const plan = normalizePlan(user.subscriptionPlan);
-  const status = normalizeStatus(user.subscriptionStatus);
-  if (status !== "ACTIVE") return false;
+  const plan = String(user.subscriptionPlan ?? "").toUpperCase();
+  const status = String(user.subscriptionStatus ?? "").toUpperCase();
+  if (status !== "ACTIVE" || !["COURTESY","TRIAL","MONTHLY","ANNUAL"].includes(plan)) return false;
   if (plan === "COURTESY") return true;
 
-  // Una suscripción recurrente de Mercado Pago autorizada se considera activa.
-  if (user.subscriptionAutoRenew && String(user.mpStatus ?? "").toLowerCase() === "authorized") return true;
+  // Una autorización de débito no es un pago. Los contratos requieren vigencia y pago registrado.
+  if (user.subscriptionAutoRenew && !user.mpLastPaymentAt) return false;
 
   if (!user.subscriptionEndsAt) return false;
   return new Date(user.subscriptionEndsAt).getTime() > now.getTime();

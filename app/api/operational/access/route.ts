@@ -13,7 +13,7 @@ import {
   serviceTypeForOrganizationType,
   type ServiceType,
 } from "@/lib/operationalAccess";
-import { subscriptionHasAccess } from "@/lib/subscription";
+import { centerLicenseInclude, monitoringHasAccess } from "@/lib/centerLicense";
 import { consumeRateLimit } from "@/lib/rateLimit";
 
 const MAX_ATTEMPTS = 5;
@@ -85,7 +85,7 @@ export async function POST(
         include: {
           ownerUser: {
             include: {
-              zones: true,
+              zones: true, ...centerLicenseInclude,
             },
           },
           organization: {
@@ -128,7 +128,7 @@ export async function POST(
 
     if (
       config.ownerUser &&
-      !subscriptionHasAccess(
+      !monitoringHasAccess(
         config.ownerUser
       )
     ) {

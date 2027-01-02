@@ -4,6 +4,7 @@ import {
   InvalidWebhookSignatureError,
 } from "mercadopago";
 import { prisma } from "@/lib/prisma";
+import { handleCenterPreapproval, handleCenterInvoice, handleCenterPayment } from "@/lib/centerPayments";
 import { addMonths } from "@/lib/subscription";
 
 /*
@@ -124,7 +125,7 @@ async function findUserByExternalReference(
   if (match) {
     return prisma.monitoringUser.findUnique({
       where: {
-        id: Number(match[1]),
+        id: Number(match[1]), centerId: null,
       },
     });
   }
@@ -133,7 +134,7 @@ async function findUserByExternalReference(
     return prisma.monitoringUser.findFirst({
       where: {
         mpPreapprovalId:
-          preapprovalId,
+          preapprovalId, centerId: null,
       },
     });
   }
@@ -247,7 +248,7 @@ export async function POST(
         received: true,
         warning:
           "MERCADOPAGO_ACCESS_TOKEN no configurado.",
-      });
+      }, { status: 503 });
     }
 
     /*
@@ -278,6 +279,7 @@ export async function POST(
        * ficticios como 123456.
        */
       if (!response.ok) {
+        if (response.status !== 404) return NextResponse.json({ ok: false, error: "No se pudo consultar Mercado Pago." }, { status: 503 });
         return NextResponse.json({
           ok: true,
           received: true,
@@ -287,6 +289,7 @@ export async function POST(
 
       const subscription =
         await response.json();
+      if (await handleCenterPreapproval(subscription, resourceId)) return NextResponse.json({ ok: true, received: true });
 
       const user =
         await findUserByExternalReference(
@@ -333,7 +336,7 @@ export async function POST(
 
       await prisma.monitoringUser.update({
         where: {
-          id: user.id,
+          id: user.id, centerId: null,
         },
 
         data: {
@@ -404,6 +407,7 @@ export async function POST(
        * Simulación.
        */
       if (!response.ok) {
+        if (response.status !== 404) return NextResponse.json({ ok: false, error: "No se pudo consultar Mercado Pago." }, { status: 503 });
         return NextResponse.json({
           ok: true,
           received: true,
@@ -413,6 +417,7 @@ export async function POST(
 
       const authorizedPayment =
         await response.json();
+      if (await handleCenterInvoice(authorizedPayment, resourceId)) return NextResponse.json({ ok: true, received: true });
 
       const preapprovalId =
         String(
@@ -473,7 +478,7 @@ export async function POST(
         await prisma.monitoringUser.update(
           {
             where: {
-              id: user.id,
+              id: user.id, centerId: null,
             },
 
             data: {
@@ -509,7 +514,7 @@ export async function POST(
         await prisma.monitoringUser.update(
           {
             where: {
-              id: user.id,
+              id: user.id, centerId: null,
             },
 
             data: {
@@ -556,6 +561,7 @@ export async function POST(
         );
 
       if (!response.ok) {
+        if (response.status !== 404) return NextResponse.json({ ok: false, error: "No se pudo consultar Mercado Pago." }, { status: 503 });
         return NextResponse.json({
           ok: true,
           received: true,
@@ -565,6 +571,7 @@ export async function POST(
 
       const payment =
         await response.json();
+      if (await handleCenterPayment(payment, resourceId, token)) return NextResponse.json({ ok: true, received: true });
 
       const user =
         await findUserByExternalReference(
@@ -606,7 +613,7 @@ export async function POST(
         await prisma.monitoringUser.update(
           {
             where: {
-              id: user.id,
+              id: user.id, centerId: null,
             },
 
             data: {
@@ -649,7 +656,7 @@ export async function POST(
         await prisma.monitoringUser.update(
           {
             where: {
-              id: user.id,
+              id: user.id, centerId: null,
             },
 
             data: {

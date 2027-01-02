@@ -320,6 +320,8 @@ model MonitoringUser {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  centerId              Int?
+  center                MonitoringCenter? @relation(fields: [centerId], references: [id], onDelete: Restrict)
   zones                 UserZone[]
   sessions              MonitorSession[]
   auditLogs             AuditLog[]
@@ -332,12 +334,62 @@ model MonitoringUser {
   requestedOperationalResponses   OperationalIncidentResponse[]   @relation("IncidentResponseRequesterUser")
   operationalIncidentEvents       OperationalIncidentEvent[]      @relation("IncidentEventActorUser")
 
+  @@index([centerId])
   @@index([active])
   @@index([role])
   @@index([organizationType])
   @@index([subscriptionPlan])
   @@index([subscriptionStatus])
   @@index([subscriptionEndsAt])
+}
+
+// Licencia comercial independiente. Los usuarios históricos mantienen su suscripción
+// individual hasta que el superadministrador los vincula expresamente.
+model MonitoringCenter {
+  id                 Int @id @default(autoincrement())
+  name               String
+  billingEmail       String?
+  active             Boolean @default(true)
+  subscriptionPlan   String @default("COURTESY")
+  subscriptionStatus String @default("ACTIVE")
+  subscriptionEndsAt DateTime?
+  monthlyCents       Int?
+  annualCents        Int?
+  mpPreapprovalId    String? @unique
+  mpStatus           String?
+  checkoutState      String?
+  checkoutCents      Int?
+  checkoutPlan       String?
+  checkoutUrl        String?
+  mpLastPaymentAt    DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  zones              MonitoringCenterZone[]
+  users              MonitoringUser[]
+  events             MonitoringCenterEvent[]
+}
+
+model MonitoringCenterZone {
+  id       Int @id @default(autoincrement())
+  centerId Int
+  province String
+  district String
+  locality String?
+  center MonitoringCenter @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  @@index([centerId])
+}
+
+model MonitoringCenterEvent {
+  id Int @id @default(autoincrement())
+  centerId Int
+  action String
+  details String?
+  amountCents Int?
+  reference String?
+  createdAt DateTime @default(now())
+  center MonitoringCenter @relation(fields: [centerId], references: [id], onDelete: Restrict)
+  @@index([centerId, createdAt])
+  @@unique([centerId, reference])
 }
 
 // Código temporal que cada Centro comparte con personal operativo autorizado.

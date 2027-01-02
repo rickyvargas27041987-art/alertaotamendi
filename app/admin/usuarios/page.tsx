@@ -2,9 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import CustomPrices from "@/app/components/CustomPrices";
 import { zoneKey } from "@/lib/centerZones.mjs";
-import { subscriptionHasAccess } from "@/lib/subscription";
+import { monitoringHasAccess, type CenterLicense } from "@/lib/centerLicense";
 import { priceLabel } from "@/lib/customPricing";
 
 type Zone = { province: string; district: string; locality: string | null };
@@ -19,6 +18,8 @@ type User = {
   active: boolean;
   lastLoginAt: string | null;
   zones: Zone[];
+  centerId: number | null;
+  center?: CenterLicense | null;
   billingEmail: string | null;
   subscriptionPlan: string;
   subscriptionStatus: string;
@@ -275,7 +276,6 @@ export default function UsuariosPage() {
   const [accountFilter, setAccountFilter] = useState("all");
   const [commercialFilter, setCommercialFilter] = useState("all");
   const [error, setError] = useState("");
-  const [checkoutLink, setCheckoutLink] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [provinces, setProvinces] = useState<Province[]>([]);
   const [districts, setDistricts] = useState<string[]>([]);
@@ -394,45 +394,17 @@ export default function UsuariosPage() {
     }
   }
 
-  async function createCheckout(u: User, plan: "MONTHLY" | "ANNUAL") {
-    const cents = plan === "MONTHLY" ? u.customMonthlyCents : u.customAnnualCents;
-    if (cents === null) { setError("Primero asigná y guardá el importe."); return; }
-    if (!window.confirm(`¿Generar enlace para ${u.name} por ${priceLabel(cents)} ${plan === "MONTHLY" ? "cada mes" : "cada 12 meses"}? El cliente deberá autorizar el cobro recurrente en Mercado Pago.`)) return;
-    setCheckoutLink("");
-    setBusyId(u.id);
-    setError("");
-    try {
-      const r = await fetch("/api/admin/subscriptions/create-checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: u.id, plan, confirmedCents: cents }),
-      });
-      const d = await r.json();
-      if (!d.success) {
-        setError(d.error || "No se pudo generar el enlace de Mercado Pago.");
-        return;
-      }
-      if (d.checkoutUrl) setCheckoutLink(d.checkoutUrl);
-      else setError("Mercado Pago creó la suscripción, pero no devolvió un enlace de pago.");
-      await load();
-    } catch {
-      setError("No se pudo confirmar el resultado. Actualizá antes de intentar otro cobro.");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   const counts = useMemo(() => {
-    const customers = users.filter(u => u.role !== "ADMIN");
-    const active = customers.filter(u => subscriptionHasAccess(u)).length;
+    const customers = users.filter(u => u.role !== "ADMIN" && !u.centerId);
+    const active = customers.filter(u => monitoringHasAccess(u)).length;
     const pending = customers.length - active;
     return { total: users.length, active, pending };
   }, [users]);
 
   const visibleUsers = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("es-AR");
-    return users.filter((u) => (commercialFilter === "all" || (commercialFilter === "access" ? u.role !== "ADMIN" && subscriptionHasAccess(u) : commercialFilter === "blocked" ? u.role !== "ADMIN" && !subscriptionHasAccess(u) : commercialFilter === "courtesy" ? u.subscriptionPlan === "COURTESY" && u.role !== "ADMIN" : u.subscriptionPlan === commercialFilter)) && (accountFilter === "all" || (accountFilter === "active" ? u.active : !u.active)) &&
-      (!term || [u.name, u.username, roleLabel[u.role] || u.role, organizationLabel[u.organizationType] || u.organizationType, ...u.zones.flatMap((z) => [z.province, z.district, z.locality])]
+    return users.filter((u) => (commercialFilter === "all" || (commercialFilter === "access" ? u.role !== "ADMIN" && monitoringHasAccess(u) : commercialFilter === "blocked" ? u.role !== "ADMIN" && !monitoringHasAccess(u) : commercialFilter === "courtesy" ? (u.center?.subscriptionPlan ?? u.subscriptionPlan) === "COURTESY" && u.role !== "ADMIN" : (u.center?.subscriptionPlan ?? u.subscriptionPlan) === commercialFilter)) && (accountFilter === "all" || (accountFilter === "active" ? u.active : !u.active)) &&
+      (!term || [u.name, u.username, u.center?.name, roleLabel[u.role] || u.role, organizationLabel[u.organizationType] || u.organizationType, ...u.zones.flatMap((z) => [z.province, z.district, z.locality])]
         .some((value) => value?.toLocaleLowerCase("es-AR").includes(term))));
   }, [users, search, accountFilter, commercialFilter]);
 
@@ -446,6 +418,7 @@ export default function UsuariosPage() {
             <p className="mt-1 text-sm text-slate-400">Organismos, permisos, jurisdicciones y suscripciones.</p>
           </div>
           <div className="flex gap-2">
+            <a href="/admin/centros" className="rounded-xl border border-cyan-700 px-4 py-2 text-cyan-200">🏢 Centros y licencias</a>
             <a href="/admin/auditoria" className="rounded-xl border border-slate-700 px-4 py-2">📋 Auditoría</a>
             <button onClick={() => router.push("/admin")} className="rounded-xl border border-slate-700 px-4 py-2">← Monitoreo</button>
           </div>
@@ -453,16 +426,12 @@ export default function UsuariosPage() {
 
         <div className="ops-toolbar ops-counts">
           <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-500">Usuarios</p><p className="text-2xl font-black">{counts.total}</p></div>
-          <div className="rounded-2xl border border-emerald-900/50 bg-slate-900 p-4"><p className="text-xs text-slate-500">Accesos habilitados</p><p className="text-2xl font-black text-emerald-300">{counts.active}</p></div>
-          <div className="rounded-2xl border border-amber-900/50 bg-slate-900 p-4"><p className="text-xs text-slate-500">Sin acceso comercial</p><p className="text-2xl font-black text-amber-300">{counts.pending}</p></div>
+          <div className="rounded-2xl border border-emerald-900/50 bg-slate-900 p-4"><p className="text-xs text-slate-500">Accesos individuales habilitados</p><p className="text-2xl font-black text-emerald-300">{counts.active}</p></div>
+          <div className="rounded-2xl border border-amber-900/50 bg-slate-900 p-4"><p className="text-xs text-slate-500">Sin acceso individual</p><p className="text-2xl font-black text-amber-300">{counts.pending}</p></div>
         </div>
 
         {error && <div className="ops-notice rounded-xl border border-red-800 bg-red-950/40 text-sm font-semibold text-red-200">{error}</div>}
 
-        {checkoutLink && <div className="ops-notice rounded-xl border border-sky-800 bg-sky-950/40 text-sm">
-          Enlace listo. No se realizó un pago desde esta pantalla.
-          <a href={checkoutLink} target="_blank" rel="noopener noreferrer" className="ml-2 font-bold text-sky-200 underline">Abrir Mercado Pago</a>
-        </div>}
         <div className="ops-workspace ops-users">
           <form onSubmit={create} className="ops-pane ops-compact rounded-2xl border border-slate-800 bg-slate-900">
             <h2 className="ops-pane-title font-black">Crear usuario</h2>
@@ -569,15 +538,15 @@ export default function UsuariosPage() {
                     </div>
                   </div>
 
-                  <details className="ops-user-details w-full rounded-xl border border-slate-700 bg-slate-950/70">
-                    <summary className="cursor-pointer px-3 py-2 text-sm font-bold text-slate-200">Suscripción: {planLabel[u.subscriptionPlan] || u.subscriptionPlan} · <span className={subscriptionHasAccess(u) ? "text-emerald-300" : "text-amber-300"}>{!u.active ? "Cuenta suspendida" : u.subscriptionStatus === "ACTIVE" && !subscriptionHasAccess(u) ? "Vencida / sin acceso" : statusLabel[u.subscriptionStatus] || u.subscriptionStatus}</span> — Administrar</summary>
+                  {u.centerId ? <div className="w-full rounded-lg border border-cyan-800 bg-cyan-950/30 p-3 text-sm"><p className="font-bold">Licencia compartida: {u.center?.name || "Centro no disponible"}</p><p className="text-xs text-slate-400">{monitoringHasAccess(u) ? "Acceso habilitado" : "Sin acceso"} · Facturación centralizada</p><a className="text-cyan-200 underline" href="/admin/centros">Administrar centro</a></div> : <details className="ops-user-details w-full rounded-xl border border-slate-700 bg-slate-950/70">
+                    <summary className="cursor-pointer px-3 py-2 text-sm font-bold text-slate-200">Suscripción: {planLabel[u.subscriptionPlan] || u.subscriptionPlan} · <span className={monitoringHasAccess(u) ? "text-emerald-300" : "text-amber-300"}>{!u.active ? "Cuenta suspendida" : u.subscriptionStatus === "ACTIVE" && !monitoringHasAccess(u) ? "Vencida / sin acceso" : statusLabel[u.subscriptionStatus] || u.subscriptionStatus}</span> — Administrar</summary>
                     <div className="p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Suscripción</p>
                         <p className="font-black">{planLabel[u.subscriptionPlan] || u.subscriptionPlan}</p>
                       </div>
-                      <span className={`rounded-full border px-3 py-1 text-xs font-bold ${statusClass(subscriptionHasAccess(u) ? "ACTIVE" : "PENDING")}`}>{!u.active ? "Cuenta suspendida" : u.subscriptionStatus === "ACTIVE" && !subscriptionHasAccess(u) ? "Vencida / sin acceso" : statusLabel[u.subscriptionStatus] || u.subscriptionStatus}</span>
+                      <span className={`rounded-full border px-3 py-1 text-xs font-bold ${statusClass(monitoringHasAccess(u) ? "ACTIVE" : "PENDING")}`}>{!u.active ? "Cuenta suspendida" : u.subscriptionStatus === "ACTIVE" && !monitoringHasAccess(u) ? "Vencida / sin acceso" : statusLabel[u.subscriptionStatus] || u.subscriptionStatus}</span>
                     </div>
                     <div className="mt-3 grid gap-2 text-xs text-slate-400 sm:grid-cols-2">
                       <div>📧 {u.billingEmail || "Sin email de facturación"}</div>
@@ -588,7 +557,7 @@ export default function UsuariosPage() {
                       {u.mpStatus === "authorized" && <div className="text-amber-200">La autorización del medio de pago no confirma un cobro.</div>}
                     </div>
 
-                    {u.role !== "ADMIN" && <CustomPrices monthly={u.customMonthlyCents} annual={u.customAnnualCents} disabled={busyId === u.id} save={values => patch(u.id, values)} />}
+                    {u.role !== "ADMIN" && <p className="mt-3 text-xs text-cyan-200">Los nuevos precios y cobros se administran desde <a href="/admin/centros" className="underline font-bold">Centros y licencias</a>.</p>}
                     {u.customCheckoutCents !== null && <p className="mt-3 text-xs text-slate-400">Importe del último enlace solicitado: {priceLabel(u.customCheckoutCents)} · {u.customCheckoutPlan === "ANNUAL" ? "anual" : "mensual"}. No confirma un pago.</p>}
                     {u.mpPreapprovalId && <p className="mt-2 text-xs text-amber-200">Contrato ya vinculado. Su importe vigente debe consultarse en Mercado Pago; editar estos precios no lo modifica.</p>}
                     {u.customCheckoutState && !u.mpPreapprovalId && <p role="alert" className="mt-2 text-xs text-amber-200">Solicitud en proceso o pendiente de revisión. Verificá Mercado Pago antes de generar otra.</p>}
@@ -602,14 +571,12 @@ export default function UsuariosPage() {
                     </div>
 
                     {u.role !== "ADMIN" && (
-                      <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-800 pt-3">
-                        <button disabled={busyId === u.id || !u.billingEmail || !u.active || u.customMonthlyCents === null || !!u.mpPreapprovalId || !!u.customCheckoutState} onClick={() => createCheckout(u, "MONTHLY")} className="rounded-lg bg-sky-600 px-3 py-2 text-xs font-black disabled:opacity-40">💳 Cobrar mensual</button>
-                        <button disabled={busyId === u.id || !u.billingEmail || !u.active || u.customAnnualCents === null || !!u.mpPreapprovalId || !!u.customCheckoutState} onClick={() => createCheckout(u, "ANNUAL")} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-black disabled:opacity-40">💳 Cobrar anual</button>
+                      <div className="mt-3 flex flex-wrap gap-2 border-t border-slate-800 pt-3"><a href="/admin/centros" className="rounded-lg bg-cyan-800 px-3 py-2 text-xs font-bold">Contratar licencia de centro</a>
                         <button disabled={busyId === u.id} onClick={() => patch(u.id, { subscriptionAction: u.subscriptionStatus === "SUSPENDED" ? "REACTIVATE" : "SUSPEND_SUBSCRIPTION" })} className="rounded-lg border border-red-800 px-3 py-2 text-xs font-bold text-red-300">{u.subscriptionStatus === "SUSPENDED" ? "Reactivar" : "Suspender suscripción"}</button>
                       </div>
                     )}
                   </div>
-                  </details>
+                  </details>}
                 </div>
 
                 <div className="mt-3 flex justify-end">

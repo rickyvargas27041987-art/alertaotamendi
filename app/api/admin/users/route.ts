@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { audit, getMonitorActor, hashPassword } from "@/lib/monitorAuth";
 import { addDays, addMonths, normalizePlan, normalizeStatus } from "@/lib/subscription";
-import { parseZones, zoneKey, type CenterZone } from "@/lib/centerZones.mjs";
+import { coversZones, parseZones, zoneKey, type CenterZone } from "@/lib/centerZones.mjs";
 import { localidadesArgentina } from "@/app/data/localidadesArgentina";
+import { centerLicenseInclude } from "@/lib/centerLicense";
 import { parsePrice } from "@/lib/customPricing";
 
 async function requireAdmin() {
@@ -16,7 +17,7 @@ const ORGANIZATION_TYPES = ["POLICE", "FIRE", "MEDICAL", "CIVIL_DEFENSE", "MUNIC
 export async function GET() {
   const actor = await requireAdmin();
   if (!actor) return NextResponse.json({ success: false, error: "No autorizado." }, { status: 403 });
-  const users = await prisma.monitoringUser.findMany({ include: { zones: true }, orderBy: { createdAt: "desc" } });
+  const users = await prisma.monitoringUser.findMany({ include: { zones: true, ...centerLicenseInclude }, orderBy: { createdAt: "desc" } });
   return NextResponse.json({ success: true, users: users.map(({ passwordHash, ...u }) => u) });
 }
 
@@ -95,7 +96,7 @@ export async function PATCH(request: Request) {
   const id = Number(body.id);
   if (!Number.isInteger(id)) return NextResponse.json({ success: false, error: "Usuario inválido." }, { status: 400 });
 
-  const current = await prisma.monitoringUser.findUnique({ where: { id }, include: { zones: true } });
+  const current = await prisma.monitoringUser.findUnique({ where: { id }, include: { zones: true, ...centerLicenseInclude } });
   if (!current) return NextResponse.json({ success: false, error: "Usuario no encontrado." }, { status: 404 });
   if (current.role === "ADMIN" && (body.role && body.role !== "ADMIN" || body.active === false)) {
     return NextResponse.json({ success: false, error: "El superadministrador no puede perder su rol ni ser desactivado desde esta pantalla." }, { status: 400 });
@@ -103,6 +104,8 @@ export async function PATCH(request: Request) {
 
   const data: any = {};
   const changingPrices = "monthlyPrice" in body || "annualPrice" in body;
+  const commercialChange = changingPrices || ["billingEmail", "subscriptionPlan", "subscriptionStatus", "subscriptionAction"].some(key => key in body);
+  if (current.centerId && commercialChange) return NextResponse.json({ success: false, error: "Administrá la licencia desde Centros de monitoreo." }, { status: 409 });
   if (changingPrices) {
     try {
       if ("monthlyPrice" in body) data.customMonthlyCents = parsePrice(body.monthlyPrice);
@@ -179,7 +182,10 @@ export async function PATCH(request: Request) {
     catch (e) { return NextResponse.json({ success: false, error: e instanceof Error ? e.message : "Jurisdicción inválida." }, { status: 400 }); }
   }
   const user = await prisma.$transaction(async (tx) => {
-    if (zones) await tx.$queryRaw`SELECT id FROM "MonitoringUser" WHERE id = ${id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM "MonitoringUser" WHERE id = ${id} FOR UPDATE`;
+    const locked = await tx.monitoringUser.findUniqueOrThrow({ where: { id }, include: { ...centerLicenseInclude } });
+    if (locked.centerId && commercialChange) throw new Error("CENTER_LICENSE_CONFLICT");
+    if (zones && locked.centerId && (!locked.center || !coversZones(locked.center.zones, zones))) throw new Error("CENTER_ZONE_CONFLICT");
     if (changingPrices) {
       await tx.auditLog.create({ data: {
         userId: actor.id, actorName: actor.name, actorUsername: actor.username,
@@ -204,8 +210,12 @@ export async function PATCH(request: Request) {
     return tx.monitoringUser.findUnique({ where: { id }, include: { zones: true } });
   }).catch((error: unknown) => {
     if (error instanceof Error && error.message === "ZONE_EDIT_CONFLICT") return "conflict" as const;
+    if (error instanceof Error && error.message === "CENTER_LICENSE_CONFLICT") return "center-license" as const;
+    if (error instanceof Error && error.message === "CENTER_ZONE_CONFLICT") return "center-zone" as const;
     throw error;
   });
+  if (user === "center-license") return NextResponse.json({ success: false, error: "La cuenta pertenece a un centro. Administrá su licencia desde Centros." }, { status: 409 });
+  if (user === "center-zone") return NextResponse.json({ success: false, error: "Las zonas del usuario exceden la jurisdicción del centro." }, { status: 409 });
   if (user === "conflict") return NextResponse.json({ success: false, error: "Las jurisdicciones cambiaron mientras editabas. Actualizá y volvé a intentar." }, { status: 409 });
 
   await audit(actor, "USER_UPDATED", `Usuario #${id}: ${JSON.stringify({ active: body.active, role: body.role, organizationType: body.organizationType, subscriptionAction: action || undefined, plan: body.subscriptionPlan, zonesChanged: hasZonesUpdate })}`);

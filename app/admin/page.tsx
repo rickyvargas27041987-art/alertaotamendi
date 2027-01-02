@@ -1044,6 +1044,7 @@ const [aiError, setAiError] = useState<string | null>(null);
                 ⚠️ Coincidencias {nationalMatchCount > 0 && <span className="ml-1 rounded-full bg-amber-400 px-2 py-0.5 text-xs font-black text-slate-950">{nationalMatchCount}</span>}
               </a>
             )}
+            {currentUser?.role === "ADMIN" && <a href="/admin/centros" className="rounded-2xl border border-cyan-700 bg-cyan-950/40 px-4 py-3 text-sm font-semibold text-cyan-100">🏢 Centros</a>}
             {currentUser?.role === "ADMIN" && (
               <a
                 href="/admin/usuarios"
