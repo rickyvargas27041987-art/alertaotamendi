@@ -30,7 +30,7 @@ export default function CustomPrices({ monthly, annual, save, disabled }: {
       setMonthly(priceInput(monthly)); setAnnual(priceInput(annual)); setError(""); setEditing(true);
     }} className="mt-2 rounded-lg bg-sky-700 px-3 py-2 text-xs font-bold disabled:opacity-40">Editar precios</button> :
       <div className="mt-3 space-y-3">
-        <p className="text-xs text-slate-400">Sin separadores de miles. Ej.: 200000 o 200000,50. Vacío = sin asignar.</p>
+        <p className="text-xs text-slate-400">Ej.: 200.000 o 200.000,50. Vacío = sin asignar.</p>
         <div className="grid grid-cols-2 gap-2">
           <label className="text-xs">Mensual (ARS)<input aria-label="Precio mensual en pesos" inputMode="decimal" value={monthlyPrice} onChange={e=>setMonthly(e.target.value)} disabled={saving} className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-950 p-2" /></label>
           <label className="text-xs">Anual (ARS)<input aria-label="Precio anual en pesos" inputMode="decimal" value={annualPrice} onChange={e=>setAnnual(e.target.value)} disabled={saving} className="mt-1 w-full rounded-lg border border-slate-600 bg-slate-950 p-2" /></label>

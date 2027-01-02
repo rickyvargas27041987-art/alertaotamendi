@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { coversZones, organizationZones } from "@/lib/centerZones.mjs";
 import {
   audit,
   canManageCenter,
@@ -70,7 +71,8 @@ async function actorCanManageOrganization(
 
   if (
     !organization ||
-    !organization.active ||
+    !organization.active || !organization.network.active ||
+    (actor.role !== "ADMIN" && !coversZones(actor.zones, organizationZones(organization))) ||
     !actorCanAccessNetwork(
       actor,
       organization.network
@@ -162,7 +164,7 @@ async function manageableOrganizations(
     return [];
   }
 
-  return prisma.operationalOrganization.findMany({
+  const organizations = await prisma.operationalOrganization.findMany({
     where: {
       active: true,
       network: {
@@ -222,6 +224,7 @@ async function manageableOrganizations(
       },
     },
   });
+  return organizations.filter(organization => coversZones(actor.zones, organizationZones(organization)));
 }
 
 async function configPayload(

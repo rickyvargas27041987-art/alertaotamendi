@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { coversZones, organizationZones, type CenterZone } from "@/lib/centerZones.mjs";
 import {
   audit,
   getMonitorActor,
@@ -85,27 +86,9 @@ async function actorCanManageMembers(
   );
 }
 
-function userMatchesNetwork(
-  user: {
-    role: string;
-    zones: Array<{
-      province: string;
-      district: string;
-      locality: string | null;
-    }>;
-  },
-  network: {
-    province: string;
-    district: string;
-  }
-) {
-  if (user.role === "ADMIN") return false;
-
-  return user.zones.some(
-    (zone) =>
-      normalize(zone.province) === normalize(network.province) &&
-      normalize(zone.district) === normalize(network.district)
-  );
+function userMatchesOrganization(user: { role: string; zones: CenterZone[] },
+  organization: { zones: CenterZone[]; network: { province: string; district: string } }) {
+  return user.role !== "ADMIN" && coversZones(user.zones, organizationZones(organization));
 }
 
 export async function GET(request: Request) {
@@ -145,7 +128,8 @@ export async function GET(request: Request) {
       await getOrganization(organizationId);
 
     if (
-      !organization ||
+      !organization || !organization.network.active ||
+      (actor.role !== "ADMIN" && !coversZones(actor.zones, organizationZones(organization))) ||
       !actorCanAccessNetwork(
         actor,
         organization.network
@@ -276,10 +260,7 @@ export async function GET(request: Request) {
 
       eligibleUsers = users
         .filter((user) =>
-          userMatchesNetwork(
-            user,
-            organization.network
-          )
+          userMatchesOrganization(user, organization)
         )
         .map((user) => ({
           id: user.id,
@@ -403,7 +384,8 @@ export async function POST(request: Request) {
       );
 
     if (
-      !organization ||
+      !organization || !organization.network.active ||
+      (actor.role !== "ADMIN" && !coversZones(actor.zones, organizationZones(organization))) ||
       !actorCanAccessNetwork(
         actor,
         organization.network
@@ -434,10 +416,7 @@ export async function POST(request: Request) {
     if (
       !user ||
       !user.active ||
-      !userMatchesNetwork(
-        user,
-        organization.network
-      )
+      !userMatchesOrganization(user, organization)
     ) {
       return NextResponse.json(
         {
@@ -568,20 +547,21 @@ export async function PATCH(request: Request) {
         include: {
           organization: {
             include: {
-              network: true,
+              network: true, zones: true,
             },
           },
           user: {
             select: {
               id: true,
-              name: true,
+              name: true, role: true, active: true, zones: true,
             },
           },
         },
       });
 
     if (
-      !current ||
+      !current || !current.organization.network.active ||
+      (actor.role !== "ADMIN" && !coversZones(actor.zones, organizationZones(current.organization))) ||
       !actorCanAccessNetwork(
         actor,
         current.organization
@@ -636,6 +616,10 @@ export async function PATCH(request: Request) {
       "boolean"
         ? body.isPrimary
         : current.isPrimary;
+
+    if (active && (!current.user.active || !userMatchesOrganization(current.user, current.organization))) {
+      return NextResponse.json({ success: false, error: "El usuario no tiene cobertura territorial suficiente para esta membresía." }, { status: 400 });
+    }
 
     const membership =
       await prisma.$transaction(

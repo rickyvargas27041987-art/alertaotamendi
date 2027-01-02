@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import CustomPrices from "@/app/components/CustomPrices";
+import { zoneKey } from "@/lib/centerZones.mjs";
+import { subscriptionHasAccess } from "@/lib/subscription";
 import { priceLabel } from "@/lib/customPricing";
 
 type Zone = { province: string; district: string; locality: string | null };
@@ -98,6 +100,8 @@ function UserAccessEditor({
   save: (body: Record<string, unknown>) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
+  const [assigned, setAssigned] = useState<Zone[]>([]);
+  const [originalKeys, setOriginalKeys] = useState<string[]>([]);
   const [role, setRole] = useState(user.role);
   const [organizationType, setOrganizationType] = useState(user.organizationType || "MUNICIPAL");
   const [provinceId, setProvinceId] = useState("");
@@ -109,52 +113,55 @@ function UserAccessEditor({
   const [localError, setLocalError] = useState("");
 
   function openEditor() {
-    const zone = user.zones[0];
-    const matchingProvince = provinces.find((province) => province.nombre === zone?.province);
+    setAssigned(user.zones.map(zone => ({ ...zone })));
+    setOriginalKeys(user.zones.map(zoneKey).sort());
     setRole(user.role);
     setOrganizationType(user.organizationType || "MUNICIPAL");
-    setProvinceId(matchingProvince?.id ?? "");
-    setScope(zone?.locality ? "LOCALITY" : "DISTRICT");
-    setDistrict(zone?.district ?? "");
-    setLocality(zone?.locality ?? "");
+    setProvinceId("");
+    setScope("DISTRICT");
+    setDistrict("");
+    setLocality("");
     setLocalError("");
     setOpen(true);
   }
 
   useEffect(() => {
     if (!open || !provinceId) return;
-    fetch(`/api/admin/jurisdictions?provinceId=${encodeURIComponent(provinceId)}`, { cache: "no-store" })
-      .then((response) => response.json())
-      .then((data) => {
-        if (data.success) setDistricts(data.districts ?? []);
-        else setLocalError(data.error || "No se pudieron cargar los partidos o departamentos.");
-      })
-      .catch(() => setLocalError("No se pudieron cargar los partidos o departamentos."));
+    const controller = new AbortController();
+    fetch(`/api/admin/jurisdictions?provinceId=${encodeURIComponent(provinceId)}`, { cache: "no-store", signal: controller.signal })
+      .then(response => response.json())
+      .then(data => { if (!controller.signal.aborted) { if (data.success) setDistricts(data.districts ?? []); else setLocalError(data.error || "No se pudieron cargar los partidos."); } })
+      .catch(() => { if (!controller.signal.aborted) setLocalError("No se pudieron cargar los partidos."); });
+    return () => controller.abort();
   }, [open, provinceId]);
 
   useEffect(() => {
     if (!open || scope !== "LOCALITY" || !provinceId || !district) return;
-    fetch(`/api/admin/jurisdictions?provinceId=${encodeURIComponent(provinceId)}&district=${encodeURIComponent(district)}`, { cache: "no-store" })
-      .then((response) => response.json())
-      .then((data) => {
-        if (data.success) setLocalities(data.localities ?? []);
-        else setLocalError(data.error || "No se pudieron cargar las localidades.");
-      })
-      .catch(() => setLocalError("No se pudieron cargar las localidades."));
+    const controller = new AbortController();
+    fetch(`/api/admin/jurisdictions?provinceId=${encodeURIComponent(provinceId)}&district=${encodeURIComponent(district)}`, { cache: "no-store", signal: controller.signal })
+      .then(response => response.json())
+      .then(data => { if (!controller.signal.aborted) { if (data.success) setLocalities(data.localities ?? []); else setLocalError(data.error || "No se pudieron cargar las localidades."); } })
+      .catch(() => { if (!controller.signal.aborted) setLocalError("No se pudieron cargar las localidades."); });
+    return () => controller.abort();
   }, [district, open, provinceId, scope]);
 
-  async function submit() {
-    const province = provinces.find((item) => item.id === provinceId)?.nombre ?? "";
-    if (!province || !district || (scope === "LOCALITY" && !locality)) {
-      setLocalError("Elegí una provincia, el partido/departamento y, si corresponde, la localidad.");
-      return;
+  function addZone() {
+    const province = provinces.find(item => item.id === provinceId)?.nombre ?? "";
+    if (!province || !districts.includes(district) || (scope === "LOCALITY" && !localities.some(item => item.name === locality))) {
+      setLocalError("Seleccioná una jurisdicción completa del listado."); return;
     }
+    const zone = { province, district, locality: scope === "LOCALITY" ? locality : null };
+    if (assigned.some(item => zoneKey(item) === zoneKey(zone))) { setLocalError("Esa jurisdicción ya está asignada."); return; }
+    setAssigned(current => [...current, zone]); setLocalError("");
+    setProvinceId(""); setDistrict(""); setLocality(""); setDistricts([]); setLocalities([]);
+  }
+
+  async function submit() {
+    if (provinceId) { setLocalError("Agregá la jurisdicción seleccionada o limpiá el selector antes de guardar."); return; }
+    const changed = JSON.stringify(assigned.map(zoneKey).sort()) !== JSON.stringify(originalKeys);
+    if (changed && !assigned.length) { setLocalError("Conservá al menos una jurisdicción."); return; }
     setLocalError("");
-    const saved = await save({
-      role,
-      organizationType,
-      zones: [{ province, district, locality: scope === "LOCALITY" ? locality : null }],
-    });
+    const saved = await save({ role, organizationType, ...(changed ? { zones: assigned, expectedZones: originalKeys } : {}) });
     if (saved) setOpen(false);
   }
 
@@ -176,13 +183,21 @@ function UserAccessEditor({
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="font-black text-amber-200">Editar acceso</p>
-          <p className="text-xs text-slate-400">Los cambios se aplicarán en el próximo acceso de esta cuenta.</p>
+          <p className="text-xs text-slate-400">Agregá o quitá zonas individualmente. Las demás se conservan.</p>
         </div>
         <button type="button" onClick={() => setOpen(false)} className="text-sm font-bold text-slate-400">Cerrar</button>
       </div>
 
       {localError && <div className="mt-3 rounded-xl border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{localError}</div>}
 
+      <div className="mt-3 space-y-2">
+        <p className="text-sm font-bold text-slate-200">Jurisdicciones asignadas ({assigned.length})</p>
+        {assigned.length === 0 && <p className="text-xs text-amber-300">Sin zonas asignadas.</p>}
+        {assigned.map((zone, index) => <div key={index} className="flex items-center justify-between gap-2 rounded-lg border border-slate-700 p-2 text-sm">
+          <span>{zone.province} · {zone.district} · {zone.locality ?? "Partido completo"}</span>
+          <button type="button" disabled={disabled} onClick={() => setAssigned(current => current.filter((_, i) => i !== index))} className="text-xs font-bold text-red-300">Quitar</button>
+        </div>)}
+      </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <label className="text-sm text-slate-300">Organismo
           <select value={organizationType} onChange={(event) => setOrganizationType(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 p-3">
@@ -205,7 +220,7 @@ function UserAccessEditor({
         <label className="text-sm text-slate-300">Provincia
           <select
             value={provinceId}
-            onChange={(event) => { setProvinceId(event.target.value); setDistrict(""); setLocality(""); }}
+            onChange={(event) => { setProvinceId(event.target.value); setDistrict(""); setLocality(""); setDistricts([]); setLocalities([]); }}
             className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 p-3"
           >
             <option value="">Seleccionar provincia</option>
@@ -225,7 +240,7 @@ function UserAccessEditor({
         <label className="text-sm text-slate-300">Partido / departamento
           <select
             value={district}
-            onChange={(event) => { setDistrict(event.target.value); setLocality(""); }}
+            onChange={(event) => { setDistrict(event.target.value); setLocality(""); setLocalities([]); }}
             className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 p-3"
             disabled={!provinceId}
           >
@@ -241,6 +256,10 @@ function UserAccessEditor({
         </label>}
       </div>
 
+      <div className="mt-3 flex gap-2">
+        <button type="button" disabled={disabled || !provinceId} onClick={addZone} className="rounded-lg bg-cyan-800 px-3 py-2 text-sm font-bold disabled:opacity-40">+ Agregar jurisdicción</button>
+        <button type="button" onClick={() => { setProvinceId(""); setDistrict(""); setLocality(""); setDistricts([]); setLocalities([]); setLocalError(""); }} className="rounded-lg border border-slate-700 px-3 py-2 text-sm">Limpiar selector</button>
+      </div>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button type="button" onClick={() => setOpen(false)} className="rounded-xl border border-slate-700 px-4 py-2 text-sm font-bold text-slate-300">Cancelar</button>
         <button type="button" disabled={disabled} onClick={submit} className="rounded-xl bg-amber-600 px-4 py-2 text-sm font-black text-white disabled:opacity-50">Guardar acceso</button>
@@ -254,6 +273,7 @@ export default function UsuariosPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [search, setSearch] = useState("");
   const [accountFilter, setAccountFilter] = useState("all");
+  const [commercialFilter, setCommercialFilter] = useState("all");
   const [error, setError] = useState("");
   const [checkoutLink, setCheckoutLink] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -304,32 +324,37 @@ export default function UsuariosPage() {
 
   useEffect(() => {
     if (!provinceId) return;
-    fetch(`/api/admin/jurisdictions?provinceId=${encodeURIComponent(provinceId)}`, { cache: "no-store" })
-      .then((response) => response.json())
-      .then((data) => {
-        if (!data.success) return;
+    const controller = new AbortController();
+    fetch(`/api/admin/jurisdictions?provinceId=${encodeURIComponent(provinceId)}`, { cache: "no-store", signal: controller.signal })
+      .then(response => response.json())
+      .then(data => {
+        if (controller.signal.aborted) return;
+        if (!data.success) { setError(data.error || "No se pudo cargar el partido."); return; }
         setDistricts(data.districts ?? []);
-        setForm((current) => ({ ...current, province: data.province.nombre, district: "", locality: "" }));
+        setForm(current => ({ ...current, province: data.province.nombre, district: "", locality: "" }));
       })
-      .catch(() => setError("No se pudo cargar el listado de partidos o departamentos."));
+      .catch(() => { if (!controller.signal.aborted) setError("No se pudo cargar el listado de partidos o departamentos."); });
+    return () => controller.abort();
   }, [provinceId]);
 
   useEffect(() => {
-    if (scope !== "LOCALITY" || !form.district) {
-      setLocalities([]);
-      setForm((current) => current.locality ? { ...current, locality: "" } : current);
-      return;
-    }
-    fetch(`/api/admin/jurisdictions?provinceId=${encodeURIComponent(provinceId)}&district=${encodeURIComponent(form.district)}`, { cache: "no-store" })
-      .then((response) => response.json())
-      .then((data) => { if (data.success) setLocalities(data.localities ?? []); })
-      .catch(() => setError("No se pudo cargar el listado de localidades."));
+    if (scope !== "LOCALITY" || !form.district) return;
+    const controller = new AbortController();
+    fetch(`/api/admin/jurisdictions?provinceId=${encodeURIComponent(provinceId)}&district=${encodeURIComponent(form.district)}`, { cache: "no-store", signal: controller.signal })
+      .then(response => response.json())
+      .then(data => {
+        if (controller.signal.aborted) return;
+        if (data.success) setLocalities(data.localities ?? []);
+        else setError(data.error || "No se pudo cargar el listado de localidades.");
+      })
+      .catch(() => { if (!controller.signal.aborted) setError("No se pudo cargar el listado de localidades."); });
+    return () => controller.abort();
   }, [form.district, provinceId, scope]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (!form.district || (scope === "LOCALITY" && !form.locality)) {
+    if (!districts.includes(form.district) || (scope === "LOCALITY" && !localities.some(item => item.name === form.locality))) {
       setError("Elegí el partido/departamento y, si corresponde, la localidad.");
       return;
     }
@@ -398,17 +423,18 @@ export default function UsuariosPage() {
   }
 
   const counts = useMemo(() => {
-    const active = users.filter((u) => u.subscriptionStatus === "ACTIVE").length;
-    const pending = users.filter((u) => u.subscriptionStatus !== "ACTIVE").length;
+    const customers = users.filter(u => u.role !== "ADMIN");
+    const active = customers.filter(u => subscriptionHasAccess(u)).length;
+    const pending = customers.length - active;
     return { total: users.length, active, pending };
   }, [users]);
 
   const visibleUsers = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("es-AR");
-    return users.filter((u) => (accountFilter === "all" || (accountFilter === "active" ? u.active : !u.active)) &&
+    return users.filter((u) => (commercialFilter === "all" || (commercialFilter === "access" ? u.role !== "ADMIN" && subscriptionHasAccess(u) : commercialFilter === "blocked" ? u.role !== "ADMIN" && !subscriptionHasAccess(u) : commercialFilter === "courtesy" ? u.subscriptionPlan === "COURTESY" && u.role !== "ADMIN" : u.subscriptionPlan === commercialFilter)) && (accountFilter === "all" || (accountFilter === "active" ? u.active : !u.active)) &&
       (!term || [u.name, u.username, roleLabel[u.role] || u.role, organizationLabel[u.organizationType] || u.organizationType, ...u.zones.flatMap((z) => [z.province, z.district, z.locality])]
         .some((value) => value?.toLocaleLowerCase("es-AR").includes(term))));
-  }, [users, search, accountFilter]);
+  }, [users, search, accountFilter, commercialFilter]);
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
@@ -427,8 +453,8 @@ export default function UsuariosPage() {
 
         <div className="ops-toolbar ops-counts">
           <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-500">Usuarios</p><p className="text-2xl font-black">{counts.total}</p></div>
-          <div className="rounded-2xl border border-emerald-900/50 bg-slate-900 p-4"><p className="text-xs text-slate-500">Suscripciones activas</p><p className="text-2xl font-black text-emerald-300">{counts.active}</p></div>
-          <div className="rounded-2xl border border-amber-900/50 bg-slate-900 p-4"><p className="text-xs text-slate-500">Pendientes / suspendidas</p><p className="text-2xl font-black text-amber-300">{counts.pending}</p></div>
+          <div className="rounded-2xl border border-emerald-900/50 bg-slate-900 p-4"><p className="text-xs text-slate-500">Accesos habilitados</p><p className="text-2xl font-black text-emerald-300">{counts.active}</p></div>
+          <div className="rounded-2xl border border-amber-900/50 bg-slate-900 p-4"><p className="text-xs text-slate-500">Sin acceso comercial</p><p className="text-2xl font-black text-amber-300">{counts.pending}</p></div>
         </div>
 
         {error && <div className="ops-notice rounded-xl border border-red-800 bg-red-950/40 text-sm font-semibold text-red-200">{error}</div>}
@@ -468,19 +494,19 @@ export default function UsuariosPage() {
               </select>
             </label>
             <label className="mt-4 block text-sm text-slate-300">Provincia
-              <select value={provinceId} onChange={(e) => setProvinceId(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 p-3" required>
+              <select value={provinceId} onChange={(e) => { setProvinceId(e.target.value); setDistricts([]); setLocalities([]); setForm(current => ({ ...current, province: provinces.find(p => p.id === e.target.value)?.nombre ?? "", district: "", locality: "" })); }} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 p-3" required>
                 <option value="">Seleccionar provincia</option>
                 {provinces.map((province) => <option key={province.id} value={province.id}>{province.nombre}</option>)}
               </select>
             </label>
             <label className="mt-4 block text-sm text-slate-300">Alcance territorial
-              <select value={scope} onChange={(e) => setScope(e.target.value as "DISTRICT" | "LOCALITY")} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 p-3">
+              <select value={scope} onChange={(e) => { setScope(e.target.value as AccessScope); setForm(current => ({ ...current, locality: "" })); setLocalities([]); }} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 p-3">
                 <option value="DISTRICT">Partido / departamento completo</option>
                 <option value="LOCALITY">Una localidad específica</option>
               </select>
             </label>
             <label className="mt-4 block text-sm text-slate-300">{form.province === "Buenos Aires" ? "Partido" : "Departamento / municipio"}
-              <select value={form.district} onChange={(e) => setForm({ ...form, district: e.target.value, locality: "" })} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 p-3" required>
+              <select value={form.district} onChange={(e) => { setLocalities([]); setForm({ ...form, district: e.target.value, locality: "" }); }} className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 p-3" required>
                 <option value="">Seleccionar</option>
                 {districts.map((district) => <option key={district} value={district}>{district}</option>)}
               </select>
@@ -513,7 +539,7 @@ export default function UsuariosPage() {
 
           <section className="ops-pane ops-compact rounded-2xl border border-slate-800 bg-slate-900/60">
             <div className="ops-pane-title flex items-center justify-between gap-2"><h2 className="font-black">Usuarios registrados</h2><span className="text-xs text-slate-400">{visibleUsers.length} de {users.length}</span></div>
-            <div className="ops-toolbar"><input aria-label="Buscar usuarios" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar nombre, usuario, organismo o zona" className="ops-search min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950" /><select aria-label="Estado de la cuenta" value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 text-sm"><option value="all">Todas las cuentas</option><option value="active">Activas</option><option value="inactive">Suspendidas</option></select></div>
+            <div className="ops-toolbar"><input aria-label="Buscar usuarios" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar nombre, usuario, organismo o zona" className="ops-search min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950" /><select aria-label="Estado de la cuenta" value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 text-sm"><option value="all">Todas las cuentas</option><option value="active">Activas</option><option value="inactive">Suspendidas</option></select><select aria-label="Filtrar suscripciones" value={commercialFilter} onChange={e => setCommercialFilter(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 text-sm"><option value="all">Todos los planes</option><option value="access">Con acceso</option><option value="blocked">Sin acceso</option><option value="courtesy">Cortesía</option><option value="TRIAL">Prueba</option><option value="MONTHLY">Mensual</option><option value="ANNUAL">Anual</option></select></div>
             <div className="ops-scroll space-y-2">
             {visibleUsers.length === 0 && <p className="rounded-xl bg-slate-950 p-4 text-sm text-slate-400">No hay usuarios en esta vista.</p>}
             {visibleUsers.map((u) => (
@@ -544,20 +570,22 @@ export default function UsuariosPage() {
                   </div>
 
                   <details className="ops-user-details w-full rounded-xl border border-slate-700 bg-slate-950/70">
-                    <summary className="cursor-pointer px-3 py-2 text-sm font-bold text-slate-200">Suscripción: {planLabel[u.subscriptionPlan] || u.subscriptionPlan} · <span className={u.subscriptionStatus === "ACTIVE" ? "text-emerald-300" : "text-amber-300"}>{statusLabel[u.subscriptionStatus] || u.subscriptionStatus}</span> — Administrar</summary>
+                    <summary className="cursor-pointer px-3 py-2 text-sm font-bold text-slate-200">Suscripción: {planLabel[u.subscriptionPlan] || u.subscriptionPlan} · <span className={subscriptionHasAccess(u) ? "text-emerald-300" : "text-amber-300"}>{!u.active ? "Cuenta suspendida" : u.subscriptionStatus === "ACTIVE" && !subscriptionHasAccess(u) ? "Vencida / sin acceso" : statusLabel[u.subscriptionStatus] || u.subscriptionStatus}</span> — Administrar</summary>
                     <div className="p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Suscripción</p>
                         <p className="font-black">{planLabel[u.subscriptionPlan] || u.subscriptionPlan}</p>
                       </div>
-                      <span className={`rounded-full border px-3 py-1 text-xs font-bold ${statusClass(u.subscriptionStatus)}`}>{statusLabel[u.subscriptionStatus] || u.subscriptionStatus}</span>
+                      <span className={`rounded-full border px-3 py-1 text-xs font-bold ${statusClass(subscriptionHasAccess(u) ? "ACTIVE" : "PENDING")}`}>{!u.active ? "Cuenta suspendida" : u.subscriptionStatus === "ACTIVE" && !subscriptionHasAccess(u) ? "Vencida / sin acceso" : statusLabel[u.subscriptionStatus] || u.subscriptionStatus}</span>
                     </div>
                     <div className="mt-3 grid gap-2 text-xs text-slate-400 sm:grid-cols-2">
                       <div>📧 {u.billingEmail || "Sin email de facturación"}</div>
                       <div>🔁 {u.subscriptionAutoRenew ? "Renovación automática" : "Renovación manual"}</div>
-                      <div>📅 Vence: {u.subscriptionEndsAt ? new Date(u.subscriptionEndsAt).toLocaleDateString("es-AR") : "Sin vencimiento"}</div>
+                      <div>📅 Vence: {u.subscriptionEndsAt ? new Date(u.subscriptionEndsAt).toLocaleDateString("es-AR") : u.subscriptionPlan === "COURTESY" ? "Sin vencimiento" : "Sin fecha confirmada"}</div>
                       <div>💳 Mercado Pago: {u.mpStatus || "No vinculado"}</div>
+                      <div>Último pago registrado: {u.mpLastPaymentAt ? new Date(u.mpLastPaymentAt).toLocaleString("es-AR") : "Sin pago registrado"}</div>
+                      {u.mpStatus === "authorized" && <div className="text-amber-200">La autorización del medio de pago no confirma un cobro.</div>}
                     </div>
 
                     {u.role !== "ADMIN" && <CustomPrices monthly={u.customMonthlyCents} annual={u.customAnnualCents} disabled={busyId === u.id} save={values => patch(u.id, values)} />}

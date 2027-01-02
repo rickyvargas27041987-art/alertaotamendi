@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { audit, getMonitorActor, hashPassword } from "@/lib/monitorAuth";
 import { addDays, addMonths, normalizePlan, normalizeStatus } from "@/lib/subscription";
+import { parseZones, zoneKey, type CenterZone } from "@/lib/centerZones.mjs";
+import { localidadesArgentina } from "@/app/data/localidadesArgentina";
 import { parsePrice } from "@/lib/customPricing";
 
 async function requireAdmin() {
@@ -31,7 +33,10 @@ export async function POST(request: Request) {
   const organizationType = ORGANIZATION_TYPES.includes(body.organizationType)
     ? String(body.organizationType)
     : "MUNICIPAL";
-  const zones = Array.isArray(body.zones) ? body.zones : [];
+  let zones: CenterZone[];
+  try { zones = parseZones(body.zones, localidadesArgentina); } catch (e) {
+    return NextResponse.json({ success: false, error: e instanceof Error ? e.message : "Jurisdicción inválida." }, { status: 400 });
+  }
   const billingEmail = String(body.billingEmail ?? "").trim().toLowerCase() || null;
   const plan = normalizePlan(body.subscriptionPlan);
 
@@ -70,13 +75,7 @@ export async function POST(request: Request) {
         subscriptionEndsAt,
         subscriptionAutoRenew,
         zones: {
-          create: zones
-            .filter((z: any) => z?.province && z?.district)
-            .map((z: any) => ({
-              province: String(z.province).trim(),
-              district: String(z.district).trim(),
-              locality: z.locality ? String(z.locality).trim() : null,
-            })),
+          create: zones,
         },
       },
       include: { zones: true },
@@ -96,7 +95,7 @@ export async function PATCH(request: Request) {
   const id = Number(body.id);
   if (!Number.isInteger(id)) return NextResponse.json({ success: false, error: "Usuario inválido." }, { status: 400 });
 
-  const current = await prisma.monitoringUser.findUnique({ where: { id } });
+  const current = await prisma.monitoringUser.findUnique({ where: { id }, include: { zones: true } });
   if (!current) return NextResponse.json({ success: false, error: "Usuario no encontrado." }, { status: 404 });
   if (current.role === "ADMIN" && (body.role && body.role !== "ADMIN" || body.active === false)) {
     return NextResponse.json({ success: false, error: "El superadministrador no puede perder su rol ni ser desactivado desde esta pantalla." }, { status: 400 });
@@ -170,23 +169,17 @@ export async function PATCH(request: Request) {
   }
 
   const hasZonesUpdate = Object.prototype.hasOwnProperty.call(body, "zones");
-  if (hasZonesUpdate && !Array.isArray(body.zones)) {
-    return NextResponse.json({ success: false, error: "La jurisdicción es inválida." }, { status: 400 });
-  }
-  const zones = Array.isArray(body.zones)
-    ? body.zones
-        .filter((z: any) => z?.province && z?.district)
-        .map((z: any) => ({
-          userId: id,
-          province: String(z.province).trim(),
-          district: String(z.district).trim(),
-          locality: z.locality ? String(z.locality).trim() : null,
-        }))
-    : null;
-  if (hasZonesUpdate && (!zones || zones.length === 0)) {
-    return NextResponse.json({ success: false, error: "Asigná al menos una jurisdicción completa." }, { status: 400 });
+  let zones: CenterZone[] | null = null;
+  const expectedZones = body.expectedZones;
+  if (hasZonesUpdate) {
+    if (!Array.isArray(expectedZones) || !expectedZones.every((key: unknown) => typeof key === "string")) {
+      return NextResponse.json({ success: false, error: "Actualizá el panel antes de editar las jurisdicciones." }, { status: 409 });
+    }
+    try { zones = parseZones(body.zones, localidadesArgentina, current.zones); }
+    catch (e) { return NextResponse.json({ success: false, error: e instanceof Error ? e.message : "Jurisdicción inválida." }, { status: 400 }); }
   }
   const user = await prisma.$transaction(async (tx) => {
+    if (zones) await tx.$queryRaw`SELECT id FROM "MonitoringUser" WHERE id = ${id} FOR UPDATE`;
     if (changingPrices) {
       await tx.auditLog.create({ data: {
         userId: actor.id, actorName: actor.name, actorUsername: actor.username,
@@ -199,13 +192,21 @@ export async function PATCH(request: Request) {
     }
     const updated = await tx.monitoringUser.update({ where: { id }, data });
     if (zones) {
+      // The row lock serializes concurrent zone editors for this account.
+      const before = await tx.userZone.findMany({ where: { userId: id } });
+      if (JSON.stringify(before.map(zoneKey).sort()) !== JSON.stringify([...expectedZones].sort())) throw new Error("ZONE_EDIT_CONFLICT");
       await tx.userZone.deleteMany({ where: { userId: id } });
-      await tx.userZone.createMany({ data: zones });
+      await tx.userZone.createMany({ data: zones.map(zone => ({ ...zone, userId: id })) });
+      await tx.auditLog.create({ data: { userId: actor.id, actorName: actor.name, actorUsername: actor.username, action: "USER_ZONES_UPDATED", details: JSON.stringify({ userId: id, before: before.map(({ province, district, locality }) => ({ province, district, locality })), after: zones }) } });
     }
     const mustCloseSessions = body.active === false || action === "SUSPEND_SUBSCRIPTION";
     if (mustCloseSessions) await tx.monitorSession.deleteMany({ where: { userId: id } });
     return tx.monitoringUser.findUnique({ where: { id }, include: { zones: true } });
+  }).catch((error: unknown) => {
+    if (error instanceof Error && error.message === "ZONE_EDIT_CONFLICT") return "conflict" as const;
+    throw error;
   });
+  if (user === "conflict") return NextResponse.json({ success: false, error: "Las jurisdicciones cambiaron mientras editabas. Actualizá y volvé a intentar." }, { status: 409 });
 
   await audit(actor, "USER_UPDATED", `Usuario #${id}: ${JSON.stringify({ active: body.active, role: body.role, organizationType: body.organizationType, subscriptionAction: action || undefined, plan: body.subscriptionPlan, zonesChanged: hasZonesUpdate })}`);
   // Nunca devolver el hash de contraseña en la respuesta de actualización.

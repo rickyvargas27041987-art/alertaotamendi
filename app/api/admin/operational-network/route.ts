@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { coversZones, organizationZones } from "@/lib/centerZones.mjs";
 import {
   audit,
   canManageCenter,
@@ -276,6 +277,10 @@ export async function POST(request: Request) {
       );
     }
 
+    if (actor.role !== "ADMIN" && !coversZones(actor.zones, [{ province: network.province, district: network.district, locality: localityRaw || null }])) {
+      return NextResponse.json({ success: false, error: "El alcance del organismo supera tu jurisdicción." }, { status: 403 });
+    }
+
     const organization =
       await prisma.$transaction(
         async (tx) => {
@@ -456,7 +461,7 @@ export async function PATCH(request: Request) {
       });
 
     if (
-      !current ||
+      !current || !current.network.active ||
       !actorCanAccessNetwork(
         actor,
         current.network
@@ -470,6 +475,11 @@ export async function PATCH(request: Request) {
         },
         { status: 403 }
       );
+    }
+
+    if (actor.role !== "ADMIN" && (!coversZones(actor.zones, organizationZones(current)) ||
+      !coversZones(actor.zones, [{ province: current.network.province, district: current.network.district, locality: localityRaw || null }]))) {
+      return NextResponse.json({ success: false, error: "No podés editar un organismo fuera de tu alcance territorial." }, { status: 403 });
     }
 
     const organization =
