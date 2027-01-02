@@ -974,6 +974,7 @@ const [aiError, setAiError] = useState<string | null>(null);
               <h1 className="text-lg font-black tracking-tight">
                 ALERTA OTAM
               </h1>
+              {currentUser?.role === "ADMIN" && <p className="text-[11px] font-bold text-cyan-200">Superadministrador nacional · Todo el país</p>}
             </div>
           </div>
 

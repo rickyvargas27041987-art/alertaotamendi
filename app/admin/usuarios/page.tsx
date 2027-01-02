@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { zoneKey } from "@/lib/centerZones.mjs";
 import { monitoringHasAccess, type CenterLicense } from "@/lib/centerLicense";
+import { retirementBlock } from "@/lib/userRetirement";
 import { priceLabel } from "@/lib/customPricing";
 
 type Zone = { province: string; district: string; locality: string | null };
@@ -16,6 +17,8 @@ type User = {
   role: string;
   organizationType: string;
   active: boolean;
+  archivedAt: string | null;
+  mpPlanId: string | null;
   lastLoginAt: string | null;
   zones: Zone[];
   centerId: number | null;
@@ -276,6 +279,8 @@ export default function UsuariosPage() {
   const [accountFilter, setAccountFilter] = useState("all");
   const [commercialFilter, setCommercialFilter] = useState("all");
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [sessionActor, setSessionActor] = useState<{ id: number | null; kind: string; username: string } | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [provinces, setProvinces] = useState<Province[]>([]);
   const [districts, setDistricts] = useState<string[]>([]);
@@ -306,9 +311,11 @@ export default function UsuariosPage() {
       router.push("/admin");
       return;
     }
+    setSessionActor(md.user);
     const r = await fetch("/api/admin/users", { cache: "no-store" });
     const d = await r.json();
     if (d.success) setUsers(d.users);
+    else setError(d.error || "No se pudieron cargar los usuarios.");
   }
 
   useEffect(() => {
@@ -375,6 +382,7 @@ export default function UsuariosPage() {
 
   async function patch(id: number, body: Record<string, unknown>) {
     setBusyId(id);
+    setMessage("");
     setError("");
     try {
       const r = await fetch("/api/admin/users", {
@@ -385,6 +393,7 @@ export default function UsuariosPage() {
       const d = await r.json();
       if (!d.success) { setError(d.error || "No se pudo actualizar."); return false; }
       await load();
+      if (body.accountAction === "restore") setMessage("Cuenta restaurada como suspendida. Revisá sus permisos antes de activarla.");
       return true;
     } catch {
       setError("Error de conexión. Actualizá para comprobar si el cambio se guardó.");
@@ -394,16 +403,36 @@ export default function UsuariosPage() {
     }
   }
 
+  async function removeUser(user: User) {
+    if (retirementBlock(user, sessionActor?.id)) return;
+    const typed = window.prompt(`Retirar la cuenta de ${user.name}. Si tiene historial, se archivará para conservarlo; si no, se eliminará definitivamente. Escribí el usuario ${user.username} para confirmar (sin @).`);
+    if (typed === null) return;
+    setMessage(""); setError("");
+    if (typed.trim() !== user.username) { setError("El nombre de usuario no coincide."); return; }
+    setBusyId(user.id);
+    try {
+      const r = await fetch("/api/admin/users", {
+        method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: user.id, confirmedUsername: typed.trim() }),
+      });
+      const d = await r.json();
+      if (!r.ok || !d.success) { setError(d.error || "No se pudo retirar la cuenta."); return; }
+      setMessage(d.mode === "archived" ? "Cuenta archivada. Su historial se conserva y ya no tiene acceso." : "Cuenta eliminada definitivamente.");
+      await load();
+    } catch { setError("No se pudo confirmar el cambio. Actualizá el panel antes de repetirlo."); }
+    finally { setBusyId(null); }
+  }
+
   const counts = useMemo(() => {
-    const customers = users.filter(u => u.role !== "ADMIN" && !u.centerId);
+    const customers = users.filter(u => !u.archivedAt && u.role !== "ADMIN" && !u.centerId);
     const active = customers.filter(u => monitoringHasAccess(u)).length;
     const pending = customers.length - active;
-    return { total: users.length, active, pending };
+    return { total: users.filter(u => !u.archivedAt).length, archived: users.filter(u => u.archivedAt).length, active, pending };
   }, [users]);
 
   const visibleUsers = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("es-AR");
-    return users.filter((u) => (commercialFilter === "all" || (commercialFilter === "access" ? u.role !== "ADMIN" && monitoringHasAccess(u) : commercialFilter === "blocked" ? u.role !== "ADMIN" && !monitoringHasAccess(u) : commercialFilter === "courtesy" ? (u.center?.subscriptionPlan ?? u.subscriptionPlan) === "COURTESY" && u.role !== "ADMIN" : (u.center?.subscriptionPlan ?? u.subscriptionPlan) === commercialFilter)) && (accountFilter === "all" || (accountFilter === "active" ? u.active : !u.active)) &&
+    return users.filter((u) => (commercialFilter === "all" || (commercialFilter === "access" ? u.role !== "ADMIN" && monitoringHasAccess(u) : commercialFilter === "blocked" ? u.role !== "ADMIN" && !monitoringHasAccess(u) : commercialFilter === "courtesy" ? (u.center?.subscriptionPlan ?? u.subscriptionPlan) === "COURTESY" && u.role !== "ADMIN" : (u.center?.subscriptionPlan ?? u.subscriptionPlan) === commercialFilter)) && (accountFilter === "archived" ? Boolean(u.archivedAt) : !u.archivedAt && (accountFilter === "all" || (accountFilter === "active" ? u.active : !u.active))) &&
       (!term || [u.name, u.username, u.center?.name, roleLabel[u.role] || u.role, organizationLabel[u.organizationType] || u.organizationType, ...u.zones.flatMap((z) => [z.province, z.district, z.locality])]
         .some((value) => value?.toLocaleLowerCase("es-AR").includes(term))));
   }, [users, search, accountFilter, commercialFilter]);
@@ -416,6 +445,7 @@ export default function UsuariosPage() {
             <p className="text-xs font-bold uppercase tracking-widest text-red-400">Administración</p>
             <h1 className="text-xl font-black">Usuarios del Centro</h1>
             <p className="mt-1 text-sm text-slate-400">Organismos, permisos, jurisdicciones y suscripciones.</p>
+            {sessionActor && <p className="mt-1 text-xs font-bold text-cyan-200">Superadministrador nacional · @{sessionActor.username} · Todo el país{sessionActor.kind === "legacy_admin" ? " · Acceso maestro sin licencia" : ""}</p>}
           </div>
           <div className="flex gap-2">
             <a href="/admin/centros" className="rounded-xl border border-cyan-700 px-4 py-2 text-cyan-200">🏢 Centros y licencias</a>
@@ -430,6 +460,7 @@ export default function UsuariosPage() {
           <div className="rounded-2xl border border-amber-900/50 bg-slate-900 p-4"><p className="text-xs text-slate-500">Sin acceso individual</p><p className="text-2xl font-black text-amber-300">{counts.pending}</p></div>
         </div>
 
+        {message && <div role="status" className="ops-notice rounded-xl border border-emerald-800 bg-emerald-950/40 text-sm text-emerald-200">{message}</div>}
         {error && <div className="ops-notice rounded-xl border border-red-800 bg-red-950/40 text-sm font-semibold text-red-200">{error}</div>}
 
         <div className="ops-workspace ops-users">
@@ -507,8 +538,8 @@ export default function UsuariosPage() {
           </form>
 
           <section className="ops-pane ops-compact rounded-2xl border border-slate-800 bg-slate-900/60">
-            <div className="ops-pane-title flex items-center justify-between gap-2"><h2 className="font-black">Usuarios registrados</h2><span className="text-xs text-slate-400">{visibleUsers.length} de {users.length}</span></div>
-            <div className="ops-toolbar"><input aria-label="Buscar usuarios" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar nombre, usuario, organismo o zona" className="ops-search min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950" /><select aria-label="Estado de la cuenta" value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 text-sm"><option value="all">Todas las cuentas</option><option value="active">Activas</option><option value="inactive">Suspendidas</option></select><select aria-label="Filtrar suscripciones" value={commercialFilter} onChange={e => setCommercialFilter(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 text-sm"><option value="all">Todos los planes</option><option value="access">Con acceso</option><option value="blocked">Sin acceso</option><option value="courtesy">Cortesía</option><option value="TRIAL">Prueba</option><option value="MONTHLY">Mensual</option><option value="ANNUAL">Anual</option></select></div>
+            <div className="ops-pane-title flex items-center justify-between gap-2"><h2 className="font-black">Usuarios registrados</h2><span className="text-xs text-slate-400">{visibleUsers.length} de {accountFilter === "archived" ? counts.archived : counts.total}</span></div>
+            <div className="ops-toolbar"><input aria-label="Buscar usuarios" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar nombre, usuario, organismo o zona" className="ops-search min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950" /><select aria-label="Estado de la cuenta" value={accountFilter} onChange={(e) => { setAccountFilter(e.target.value); if (e.target.value === "archived") setCommercialFilter("all"); }} className="rounded-lg border border-slate-700 bg-slate-950 text-sm"><option value="all">Todas las cuentas</option><option value="active">Activas</option><option value="inactive">Suspendidas</option><option value="archived">Archivadas ({counts.archived})</option></select><select aria-label="Filtrar suscripciones" value={commercialFilter} onChange={e => setCommercialFilter(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 text-sm"><option value="all">Todos los planes</option><option value="access">Con acceso</option><option value="blocked">Sin acceso</option><option value="courtesy">Cortesía</option><option value="TRIAL">Prueba</option><option value="MONTHLY">Mensual</option><option value="ANNUAL">Anual</option></select></div>
             <div className="ops-scroll space-y-2">
             {visibleUsers.length === 0 && <p className="rounded-xl bg-slate-950 p-4 text-sm text-slate-400">No hay usuarios en esta vista.</p>}
             {visibleUsers.map((u) => (
@@ -521,11 +552,12 @@ export default function UsuariosPage() {
                       <span className="rounded-full border border-cyan-800/70 bg-cyan-950/30 px-2 py-1 text-xs font-bold text-cyan-200">
                         {organizationIcon[u.organizationType] || "🏛️"} {organizationLabel[u.organizationType] || u.organizationType}
                       </span>
-                      <span className={u.active ? "text-emerald-400" : "text-red-400"}>{u.active ? "● Cuenta activa" : "● Cuenta suspendida"}</span>
+                      <span className={u.archivedAt ? "text-slate-400" : u.active ? "text-emerald-400" : "text-red-400"}>{u.archivedAt ? "● Cuenta archivada" : u.active ? "● Cuenta activa" : "● Cuenta suspendida"}</span>
                     </div>
                     <p className="text-sm text-slate-400">@{u.username}</p>
+                    {u.username === "admin" && u.role !== "ADMIN" && <p className="text-xs text-amber-300">Cuenta local: no es el acceso maestro nacional.</p>}
                     <div className="mt-2 text-sm text-slate-300">
-                      {u.zones.length ? u.zones.map((z, i) => <div key={i}>📍 {z.locality ? `${z.locality} · ` : `Todo ${z.district} · `}{z.locality ? z.district : ""}{z.locality ? " · " : ""}{z.province}</div>) : <div>🌐 Sin zonas asignadas</div>}
+                      {u.role === "ADMIN" ? <div>🌐 Todo el país</div> : u.zones.length ? u.zones.map((z, i) => <div key={i}>📍 {z.locality ? `${z.locality} · ` : `Todo ${z.district} · `}{z.locality ? z.district : ""}{z.locality ? " · " : ""}{z.province}</div>) : <div>🌐 Sin zonas asignadas</div>}
                     </div>
                     <p className="mt-2 text-xs text-slate-500">Último acceso: {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString("es-AR") : "Nunca"}</p>
                     <div className="mt-3">
@@ -538,7 +570,7 @@ export default function UsuariosPage() {
                     </div>
                   </div>
 
-                  {u.centerId ? <div className="w-full rounded-lg border border-cyan-800 bg-cyan-950/30 p-3 text-sm"><p className="font-bold">Licencia compartida: {u.center?.name || "Centro no disponible"}</p><p className="text-xs text-slate-400">{monitoringHasAccess(u) ? "Acceso habilitado" : "Sin acceso"} · Facturación centralizada</p><a className="text-cyan-200 underline" href="/admin/centros">Administrar centro</a></div> : <details className="ops-user-details w-full rounded-xl border border-slate-700 bg-slate-950/70">
+                  {u.archivedAt ? <p className="w-full text-xs text-slate-400">Archivada el {new Date(u.archivedAt).toLocaleString("es-AR")}. Sin acceso; historial conservado.</p> : u.role === "ADMIN" ? <p className="text-xs text-cyan-200">Acceso nacional protegido, independiente de las licencias.</p> : u.centerId ? <div className="w-full rounded-lg border border-cyan-800 bg-cyan-950/30 p-3 text-sm"><p className="font-bold">Licencia compartida: {u.center?.name || "Centro no disponible"}</p><p className="text-xs text-slate-400">{monitoringHasAccess(u) ? "Acceso habilitado" : "Sin acceso"} · Facturación centralizada</p><a className="text-cyan-200 underline" href="/admin/centros">Administrar centro</a></div> : <details className="ops-user-details w-full rounded-xl border border-slate-700 bg-slate-950/70">
                     <summary className="cursor-pointer px-3 py-2 text-sm font-bold text-slate-200">Suscripción: {planLabel[u.subscriptionPlan] || u.subscriptionPlan} · <span className={monitoringHasAccess(u) ? "text-emerald-300" : "text-amber-300"}>{!u.active ? "Cuenta suspendida" : u.subscriptionStatus === "ACTIVE" && !monitoringHasAccess(u) ? "Vencida / sin acceso" : statusLabel[u.subscriptionStatus] || u.subscriptionStatus}</span> — Administrar</summary>
                     <div className="p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -581,8 +613,12 @@ export default function UsuariosPage() {
 
                 <div className="mt-3 flex justify-end">
                   <div className="flex flex-wrap justify-end gap-2">
+                    {u.archivedAt ? <button disabled={busyId !== null} onClick={() => { if (window.confirm("Se restaurará como suspendida. Revisá sus permisos antes de habilitarla.")) void patch(u.id, { accountAction: "restore" }); }} className="rounded-xl border border-cyan-800 px-4 py-2 text-sm font-bold text-cyan-200 disabled:opacity-50">Restaurar cuenta</button> : u.role === "ADMIN" ? null : <>
                     <UserAccessEditor user={u} provinces={provinces} disabled={busyId === u.id} save={(body) => patch(u.id, body)} />
                     <button disabled={busyId === u.id} onClick={() => patch(u.id, { active: !u.active })} className={`rounded-xl px-4 py-2 text-sm font-bold ${u.active ? "bg-red-950 text-red-300" : "bg-emerald-950 text-emerald-300"}`}>{u.active ? "Suspender cuenta" : "Activar cuenta"}</button>
+                    <button disabled={busyId !== null || !sessionActor || Boolean(retirementBlock(u, sessionActor.id))} title={retirementBlock(u, sessionActor?.id) || "Eliminar o archivar cuenta sin acceso"} onClick={() => void removeUser(u)} className="rounded-xl border border-red-700 px-4 py-2 text-sm font-bold text-red-300 disabled:opacity-40">Eliminar cuenta</button>
+                    {retirementBlock(u, sessionActor?.id) && <p className="w-full text-right text-xs text-slate-400">{retirementBlock(u, sessionActor?.id)}</p>}
+                    </>}
                   </div>
                 </div>
               </article>

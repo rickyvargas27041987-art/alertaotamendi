@@ -295,6 +295,7 @@ model MonitoringUser {
   organizationType String @default("MUNICIPAL")
   active       Boolean   @default(true)
   lastLoginAt  DateTime?
+  archivedAt   DateTime?
 
   // SUSCRIPCIÓN / ACCESO COMERCIAL AL CENTRO DE MONITOREO
   billingEmail          String?
@@ -335,6 +336,7 @@ model MonitoringUser {
   operationalIncidentEvents       OperationalIncidentEvent[]      @relation("IncidentEventActorUser")
 
   @@index([centerId])
+  @@index([archivedAt])
   @@index([active])
   @@index([role])
   @@index([organizationType])

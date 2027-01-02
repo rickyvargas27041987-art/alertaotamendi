@@ -18,7 +18,7 @@ export async function GET() {
   const [centers, allUsers] = await Promise.all([
     prisma.monitoringCenter.findMany({ orderBy: { name: "asc" }, include: {
       zones: true,
-      users: { select: { id: true, username: true, name: true, role: true, active: true, zones: true } },
+      users: { where: { archivedAt: null }, select: { id: true, username: true, name: true, role: true, active: true, zones: true } },
       events: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 30 },
     } }),
     prisma.monitoringUser.findMany({ where: { role: { not: "ADMIN" }, centerId: null }, include: { zones: true }, orderBy: { name: "asc" } }),
@@ -78,7 +78,7 @@ export async function PATCH(request: Request) {
         data = { ...data, monthlyCents: parsePrice(body.monthlyPrice), annualCents: parsePrice(body.annualPrice) };
       } else if (action === "zones") {
         const zones = parseZones(body.zones, localidadesArgentina, center.zones);
-        if (center.users.some(u => !coversZones(zones, u.zones))) throw new Error("Hay usuarios que quedarían fuera de la jurisdicción. Ajustá sus zonas o desvinculalos antes.");
+        if (center.users.some(u => !u.archivedAt && !coversZones(zones, u.zones))) throw new Error("Hay usuarios que quedarían fuera de la jurisdicción. Ajustá sus zonas o desvinculalos antes.");
         await tx.monitoringCenterZone.deleteMany({ where: { centerId } });
         await tx.monitoringCenterZone.createMany({ data: zones.map(z => ({ ...z, centerId })) });
         details = JSON.stringify({ actor: actor.username, before: center.zones, after: zones });
@@ -86,7 +86,7 @@ export async function PATCH(request: Request) {
         if (!validId(body.userId)) throw new Error("Usuario inválido.");
         await tx.$queryRaw`SELECT id FROM "MonitoringUser" WHERE id = ${body.userId} FOR UPDATE`;
         const user = await tx.monitoringUser.findUnique({ where: { id: body.userId }, include: { zones: true } });
-        if (!user) throw new Error("Usuario inexistente.");
+        if (!user || user.archivedAt) throw new Error("Usuario inexistente o archivado.");
         if (action === "link") {
           if (!centerHasAccess(center)) throw new Error("Habilitá primero una licencia vigente.");
           if (!eligibleForCenter(user)) throw new Error("Solo se pueden vincular cuentas de prueba o cortesía sin contrato ni pago individual.");

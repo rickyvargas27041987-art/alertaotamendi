@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { retirementBlock, retirementDisposition } from "@/lib/userRetirement";
 import { prisma } from "@/lib/prisma";
 import { audit, getMonitorActor, hashPassword } from "@/lib/monitorAuth";
 import { addDays, addMonths, normalizePlan, normalizeStatus } from "@/lib/subscription";
@@ -27,6 +29,7 @@ export async function POST(request: Request) {
   const body = await request.json();
   const username = String(body.username ?? "").trim().toLowerCase();
   const name = String(body.name ?? "").trim();
+  if (username === "admin") return NextResponse.json({ success: false, error: "El nombre admin está reservado para el acceso maestro. Elegí otro usuario." }, { status: 400 });
   const password = String(body.password ?? "");
   const role = ["CENTER_ADMIN", "OPERATOR", "INSTITUTIONAL"].includes(body.role)
     ? String(body.role)
@@ -98,6 +101,18 @@ export async function PATCH(request: Request) {
 
   const current = await prisma.monitoringUser.findUnique({ where: { id }, include: { zones: true, ...centerLicenseInclude } });
   if (!current) return NextResponse.json({ success: false, error: "Usuario no encontrado." }, { status: 404 });
+  if (body.accountAction === "restore") {
+    if (current.role === "ADMIN" || !current.archivedAt) return NextResponse.json({ success: false, error: "No se puede restaurar esta cuenta." }, { status: 409 });
+    const restored = await prisma.$transaction(async tx => {
+      const result = await tx.monitoringUser.updateMany({ where: { id, archivedAt: { not: null }, role: { not: "ADMIN" } }, data: { archivedAt: null, active: false } });
+      if (result.count !== 1) return false;
+      await tx.auditLog.create({ data: { userId: actor.id, actorName: actor.name, actorUsername: actor.username, action: "USER_RESTORED", details: JSON.stringify({ userId: id, username: current.username, active: false }) } });
+      return true;
+    });
+    return NextResponse.json({ success: restored, ...(restored ? {} : { error: "La cuenta cambió. Actualizá el panel." }) }, { status: restored ? 200 : 409 });
+  }
+  if (current.archivedAt) return NextResponse.json({ success: false, error: "Restaurá la cuenta antes de modificarla." }, { status: 409 });
+
   if (current.role === "ADMIN" && (body.role && body.role !== "ADMIN" || body.active === false)) {
     return NextResponse.json({ success: false, error: "El superadministrador no puede perder su rol ni ser desactivado desde esta pantalla." }, { status: 400 });
   }
@@ -183,9 +198,10 @@ export async function PATCH(request: Request) {
   }
   const user = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "MonitoringUser" WHERE id = ${id} FOR UPDATE`;
-    const locked = await tx.monitoringUser.findUniqueOrThrow({ where: { id }, include: { ...centerLicenseInclude } });
+    const locked = await tx.monitoringUser.findUniqueOrThrow({ where: { id }, include: { zones: true, ...centerLicenseInclude } });
+    if (locked.archivedAt) throw new Error("USER_ARCHIVED");
     if (locked.centerId && commercialChange) throw new Error("CENTER_LICENSE_CONFLICT");
-    if (zones && locked.centerId && (!locked.center || !coversZones(locked.center.zones, zones))) throw new Error("CENTER_ZONE_CONFLICT");
+    if ((zones || body.active === true) && locked.centerId && (!locked.center || !coversZones(locked.center.zones, zones ?? locked.zones))) throw new Error("CENTER_ZONE_CONFLICT");
     if (changingPrices) {
       await tx.auditLog.create({ data: {
         userId: actor.id, actorName: actor.name, actorUsername: actor.username,
@@ -209,11 +225,13 @@ export async function PATCH(request: Request) {
     if (mustCloseSessions) await tx.monitorSession.deleteMany({ where: { userId: id } });
     return tx.monitoringUser.findUnique({ where: { id }, include: { zones: true } });
   }).catch((error: unknown) => {
+    if (error instanceof Error && error.message === "USER_ARCHIVED") return "archived-user" as const;
     if (error instanceof Error && error.message === "ZONE_EDIT_CONFLICT") return "conflict" as const;
     if (error instanceof Error && error.message === "CENTER_LICENSE_CONFLICT") return "center-license" as const;
     if (error instanceof Error && error.message === "CENTER_ZONE_CONFLICT") return "center-zone" as const;
     throw error;
   });
+  if (user === "archived-user") return NextResponse.json({ success: false, error: "La cuenta fue archivada. Actualizá el panel." }, { status: 409 });
   if (user === "center-license") return NextResponse.json({ success: false, error: "La cuenta pertenece a un centro. Administrá su licencia desde Centros." }, { status: 409 });
   if (user === "center-zone") return NextResponse.json({ success: false, error: "Las zonas del usuario exceden la jurisdicción del centro." }, { status: 409 });
   if (user === "conflict") return NextResponse.json({ success: false, error: "Las jurisdicciones cambiaron mientras editabas. Actualizá y volvé a intentar." }, { status: 409 });
@@ -222,4 +240,53 @@ export async function PATCH(request: Request) {
   // Nunca devolver el hash de contraseña en la respuesta de actualización.
   const safe = user ? Object.fromEntries(Object.entries(user).filter(([key]) => key !== "passwordHash")) : null;
   return NextResponse.json({ success: true, user: safe });
+}
+
+// Retiro administrativo: se elimina una cuenta sin historia; las que registran
+// actividad se archivan para preservar referencias, reportes y auditoría.
+export async function DELETE(request: Request) {
+  const actor = await requireAdmin();
+  if (!actor) return NextResponse.json({ success: false, error: "No autorizado." }, { status: 403 });
+  const body = await request.json().catch(() => null);
+  const id = body?.id;
+  if (!Number.isSafeInteger(id) || id <= 0 || typeof body.confirmedUsername !== "string") {
+    return NextResponse.json({ success: false, error: "Confirmación inválida." }, { status: 400 });
+  }
+  try {
+    const result = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "MonitoringUser" WHERE id = ${id} FOR UPDATE`;
+      const user = await tx.monitoringUser.findUnique({ where: { id }, include: {
+        zones: true, ...centerLicenseInclude, operationalCodeConfig: { select: { id: true } },
+        _count: { select: { assignedReports: true, auditLogs: true, operationalMemberships: true,
+          coordinatedOperationalIncidents: true, requestedOperationalResponses: true, operationalIncidentEvents: true } },
+      } });
+      if (!user) return { error: "Usuario no encontrado.", status: 404 } as const;
+      if (body.confirmedUsername.trim() !== user.username) return { error: "El usuario de confirmación no coincide.", status: 400 } as const;
+      const block = retirementBlock(user, actor.id);
+      if (block) return { error: block, status: 409 } as const;
+      const mode = retirementDisposition(user, { ...user._count, operationalCodeConfig: user.operationalCodeConfig ? 1 : 0 });
+      await tx.monitorSession.deleteMany({ where: { userId: id } });
+      if (mode === "deleted") {
+        // No hay referencias operativas: solo se borran cuenta, zonas y sesiones.
+        await tx.monitoringUser.delete({ where: { id } });
+      } else {
+        const now = new Date();
+        await tx.monitoringUser.update({ where: { id }, data: { active: false, archivedAt: now } });
+        await tx.operationalOrganizationMember.updateMany({ where: { userId: id, active: true }, data: { active: false, isPrimary: false } });
+        if (user.operationalCodeConfig) {
+          await tx.operationalSession.updateMany({ where: { configId: user.operationalCodeConfig.id, revokedAt: null }, data: { revokedAt: now } });
+          await tx.operationalCodeConfig.update({ where: { id: user.operationalCodeConfig.id }, data: { revision: { increment: 1 } } });
+        }
+      }
+      await tx.auditLog.create({ data: { userId: actor.id, actorName: actor.name, actorUsername: actor.username,
+        action: mode === "deleted" ? "USER_DELETED" : "USER_ARCHIVED",
+        details: JSON.stringify({ userId: id, username: user.username, name: user.name, centerId: user.centerId, mode }) } });
+      return { mode } as const;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    if ("error" in result) return NextResponse.json({ success: false, error: result.error }, { status: result.status });
+    return NextResponse.json({ success: true, mode: result.mode });
+  } catch (e) {
+    console.error("Retiro de usuario:", e instanceof Error ? e.name : "Error");
+    return NextResponse.json({ success: false, error: "No se confirmó el retiro. Actualizá el panel y volvé a intentar." }, { status: 409 });
+  }
 }
